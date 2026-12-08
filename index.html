@@ -1,0 +1,1862 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>クリスマス予約チキン WebAR プロトタイプ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'M PLUS Rounded 1c', sans-serif;
+      background: #140805;
+      color: #fff;
+    }
+
+    /* 背景カメラ映像 */
+    #camera-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      background: #1a0c08;
+    }
+
+    /* デモ背景（カメラ未許可・PCテスト用） */
+    #demo-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(circle at 50% 35%, rgba(255, 196, 86, 0.25), transparent 60%),
+        radial-gradient(circle at 20% 80%, rgba(220, 38, 38, 0.35), transparent 55%),
+        linear-gradient(180deg, #2b0f0a 0%, #47190e 50%, #1f0a06 100%);
+      display: none;
+    }
+    #demo-backdrop.active {
+      display: block;
+    }
+
+    /* 通常3Dキャンバス */
+    #ar-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      touch-action: none;
+    }
+
+    /* MindAR コンテナ（全画面フィット） */
+    #mindar-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      z-index: 2;
+      pointer-events: none;
+    }
+    #mindar-container video {
+      position: absolute !important;
+      inset: 0 !important;
+      top: 0 !important;
+      left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      z-index: 0 !important;
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      object-fit: cover !important;
+    }
+    #mindar-container canvas {
+      position: absolute !important;
+      inset: 0 !important;
+      top: 0 !important;
+      left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      z-index: 1 !important;
+      pointer-events: auto;
+    }
+
+    /* 商店街イルミネーション風デコレーション */
+    .garland-lights {
+      background-image: radial-gradient(circle, #fde047 3px, transparent 4px),
+                        radial-gradient(circle, #f87171 3px, transparent 4px),
+                        radial-gradient(circle, #4ade80 3px, transparent 4px);
+      background-size: 48px 18px;
+      background-position: 0 4px, 16px 8px, 32px 4px;
+      background-repeat: repeat-x;
+    }
+
+    /* 吹き出しアニメーション */
+    @keyframes popBounce {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-4px) scale(1.02); }
+    }
+    .speech-bubble {
+      animation: popBounce 2.6s ease-in-out infinite;
+    }
+
+    /* アクションボタン */
+    .action-btn {
+      transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+    }
+    .action-btn:active {
+      transform: scale(0.92);
+    }
+    .action-btn.selected {
+      outline: 3px solid #fde047;
+      box-shadow: 0 0 18px rgba(253, 224, 71, 0.65);
+    }
+
+    /* フラッシュ演出 */
+    #flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      transition: opacity 0.25s ease-out;
+    }
+  </style>
+
+  <!-- Three.js & @pixiv/three-vrm & MindAR (互換バージョン固定) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.147.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@1.0.9/lib/three-vrm.module.js",
+        "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <!-- 背景カメラ映像 -->
+  <video id="camera-video" autoplay playsinline muted></video>
+
+  <!-- デモ用ウォーム背景 -->
+  <div id="demo-backdrop"></div>
+
+  <!-- 通常3Dレンダリングキャンバス -->
+  <canvas id="ar-canvas"></canvas>
+
+  <!-- POPマーカー認識用 MindAR コンテナ -->
+  <div id="mindar-container" class="hidden"></div>
+
+  <!-- 撮影フラッシュ -->
+  <div id="flash-overlay"></div>
+
+  <!-- トースト通知（alert代替） -->
+  <div id="toast-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[70] rounded-full bg-amber-400 px-4 py-2 text-xs font-extrabold text-red-950 shadow-2xl border border-white whitespace-nowrap"></div>
+
+  <!-- ① 起動時スプラッシュ（ワンタップカメラ起動・位置情報/センサー不使用） -->
+  <div id="start-overlay" class="fixed inset-0 z-40 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-[#2a0c07]/95 via-[#3d130b]/95 to-[#1a0704]/95 backdrop-blur-md">
+    <div class="w-full max-w-sm rounded-3xl border-2 border-amber-400/60 bg-[#2d100a]/90 p-6 shadow-2xl">
+      <div class="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-3.5 py-1 text-xs font-bold tracking-wider text-amber-100 shadow mb-3">
+        <span>🎄 商店街クリスマス限定企画</span>
+      </div>
+      <h1 id="splash-title" class="text-2xl font-extrabold text-amber-200 leading-snug mb-2">
+        サンタと一緒に<br>チキンでお祝いしよう！
+      </h1>
+      <p class="text-xs text-amber-100/85 leading-relaxed mb-5">
+        カメラに3Dのサンタさんが登場！<br>
+        ポーズをとったり一緒に記念写真をとって、美味しいクリスマスチキンを楽しもう🍗
+      </p>
+
+      <div class="rounded-2xl bg-black/35 border border-amber-300/25 p-3 mb-5 text-left text-[11px] text-amber-100/80 space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="text-emerald-400 font-bold">✓</span>
+          <span>必要な権限は<strong>「カメラのみ」</strong>（位置情報・センサー不要）</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-emerald-400 font-bold">✓</span>
+          <span>撮影した写真は端末内だけで合成され外部送信されません</span>
+        </div>
+      </div>
+
+      <button id="btn-start-camera" class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-red-600 via-red-500 to-amber-500 text-white font-extrabold text-base shadow-lg shadow-red-950/60 active:scale-95 transition">
+        📷 サンタさんをよびだす！
+      </button>
+
+      <button id="btn-start-demo" class="mt-3 w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-amber-200/90 font-bold text-xs transition">
+        カメラを使わずデモ背景で試す
+      </button>
+    </div>
+  </div>
+
+  <!-- ② メイン HUD オーバーレイ -->
+  <div id="hud-layer" class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between">
+    <!-- 上部ヘッダー & 吹き出し -->
+    <div class="pt-3 px-4 garland-lights">
+      <div class="flex items-center justify-between max-w-md mx-auto">
+        <div class="w-9"></div>
+        <!-- 10回連打で管理者PIN入力を開く隠しトリガー -->
+        <button id="shop-badge-trigger" type="button" class="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-red-800/90 border border-amber-300/50 px-4 py-1 text-xs font-extrabold text-amber-100 shadow-md active:scale-95 transition">
+          <span id="hud-shop-badge">🐔 鶏肉専門店 とりひろ クリスマス特設</span>
+        </button>
+        <!-- BGMミュート切替ボタン -->
+        <button id="btn-toggle-bgm" type="button" aria-label="BGM切替" class="pointer-events-auto w-9 h-9 rounded-full bg-black/55 border border-amber-300/40 flex items-center justify-center text-sm shadow active:scale-95 transition">
+          🔊
+        </button>
+      </div>
+
+      <!-- サンタのセリフ吹き出し -->
+      <div class="mt-2.5 mx-auto max-w-sm">
+        <div class="speech-bubble relative rounded-2xl bg-amber-50/95 border-2 border-amber-400 px-4 py-2.5 text-center shadow-xl">
+          <p id="santa-speech" class="text-sm font-extrabold text-red-900 leading-snug">
+            メリークリスマス！とりひろの美味しいチキンで笑顔になろう！🎅
+          </p>
+          <div class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rotate-45 bg-amber-50 border-r-2 border-b-2 border-amber-400"></div>
+        </div>
+      </div>
+
+      <!-- POPマーカー認識ガイド（マーカーモード時のみ表示） -->
+      <div id="marker-guide-banner" class="hidden mt-2.5 mx-auto max-w-xs rounded-2xl bg-black/75 border-2 border-emerald-400/80 px-3.5 py-2 text-center shadow-lg">
+        <p class="text-xs font-extrabold text-emerald-300">🎯 店頭のPOPイラストにカメラを向けてね！</p>
+        <p class="text-[10px] text-white/85 mt-0.5">真ん中のチキンの絵を映すとサンタが飛び出すよ</p>
+      </div>
+    </div>
+
+    <!-- 中央操作ヒント -->
+    <div class="flex justify-center">
+      <span id="touch-hint" class="rounded-full bg-black/45 px-3 py-1 text-[11px] font-bold text-amber-100/80 backdrop-blur-sm">
+        👆 サンタさんをタッチ・ドラッグで動かせるよ！
+      </span>
+    </div>
+
+    <!-- 下部アクション＆予約導線 -->
+    <div class="pb-4 px-3.5 space-y-2.5 bg-gradient-to-t from-black/80 via-black/45 to-transparent pt-6">
+      <!-- 4つのモーションボタン -->
+      <div class="pointer-events-auto grid grid-cols-4 gap-2 max-w-md mx-auto">
+        <button data-action="wave" class="action-btn selected flex flex-col items-center justify-center rounded-2xl bg-red-600/90 border border-amber-200/40 py-2 px-1 shadow-md">
+          <span class="text-xl leading-none mb-1">👋</span>
+          <span class="text-[11px] font-extrabold text-white">てをふる</span>
+        </button>
+        <button data-action="cheer" class="action-btn flex flex-col items-center justify-center rounded-2xl bg-amber-600/90 border border-amber-200/40 py-2 px-1 shadow-md">
+          <span class="text-xl leading-none mb-1">🍗</span>
+          <span class="text-[11px] font-extrabold text-white">チキンあげる</span>
+        </button>
+        <button data-action="hungry" class="action-btn flex flex-col items-center justify-center rounded-2xl bg-emerald-700/90 border border-amber-200/40 py-2 px-1 shadow-md">
+          <span class="text-xl leading-none mb-1">🎅</span>
+          <span class="text-[11px] font-extrabold text-white">こっちだよ！</span>
+        </button>
+        <button data-action="pose" class="action-btn flex flex-col items-center justify-center rounded-2xl bg-sky-700/90 border border-amber-200/40 py-2 px-1 shadow-md">
+          <span class="text-xl leading-none mb-1">✌️</span>
+          <span class="text-[11px] font-extrabold text-white">きめポーズ</span>
+        </button>
+      </div>
+
+      <!-- 予約案内バナー -->
+      <div class="pointer-events-auto max-w-md mx-auto rounded-2xl bg-gradient-to-r from-red-900/95 via-red-800/95 to-amber-900/95 border border-amber-400/60 p-2.5 flex items-center justify-between gap-2 shadow-lg">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold text-red-950">ご予約受付中</span>
+            <span class="text-[10px] font-bold text-amber-200 truncate">100g〜量り売り相談OK！</span>
+          </div>
+          <p id="hud-promo-headline" class="text-xs font-extrabold text-white truncate mt-0.5">
+            特製ローストチキン・丸鶏ご予約受付中！
+          </p>
+        </div>
+        <button id="btn-open-reserve" class="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-300 px-3 py-2 text-xs font-extrabold text-red-950 shadow active:scale-95 transition">
+          予約案内を見る
+        </button>
+      </div>
+
+      <!-- 記念撮影シャッターボタン -->
+      <div class="pointer-events-auto max-w-md mx-auto">
+        <button id="btn-capture-photo" class="w-full py-3 rounded-2xl bg-white text-red-900 font-extrabold text-sm shadow-xl border-2 border-amber-400 flex items-center justify-center gap-2 active:scale-95 transition">
+          <span class="text-lg">📸</span>
+          <span>サンタさんと記念写真をとる</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ 撮影結果プレビュー＆保存モーダル -->
+  <div id="photo-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-[#240d08] border-2 border-amber-400 p-4 text-center shadow-2xl">
+      <h2 class="text-base font-extrabold text-amber-200 mb-2">🎄 記念写真がとれました！</h2>
+      <div class="rounded-2xl overflow-hidden border border-amber-300/40 bg-black mb-3">
+        <img id="captured-preview" alt="記念写真プレビュー" class="w-full max-h-[55vh] object-contain mx-auto" />
+      </div>
+      <p class="text-[11px] text-amber-100/80 mb-3">
+        画像を長押し、または下のボタンからスマホに保存できます！
+      </p>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-close-photo" class="py-2.5 rounded-xl bg-white/15 text-white font-bold text-xs">
+          とじる
+        </button>
+        <a id="btn-download-photo" download="santa_chicken_christmas.png" class="py-2.5 rounded-xl bg-amber-400 text-red-950 font-extrabold text-xs flex items-center justify-center">
+          📥 画像を保存する
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ④ 予約案内モーダル -->
+  <div id="reserve-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-[#290e09] border-2 border-amber-400 p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <span class="rounded-full bg-red-600 px-3 py-0.5 text-xs font-extrabold text-amber-100">🎄 クリスマス予約案内</span>
+        <button id="btn-close-reserve" class="w-8 h-8 rounded-full bg-white/10 text-amber-200 font-bold">✕</button>
+      </div>
+      <h3 id="reserve-shop-title" class="text-lg font-extrabold text-amber-200 mb-2">🐔 鶏肉専門店 とりひろ</h3>
+      <div id="reserve-menu-body" class="rounded-2xl bg-black/40 border border-amber-300/30 p-3.5 text-xs text-amber-50 leading-relaxed whitespace-pre-line mb-4"></div>
+      <p class="text-[11px] text-amber-200/85 mb-4">
+        ※ご予約は店頭スタッフまたはお電話にてお気軽にお声がけください！🎅
+      </p>
+      <button id="btn-close-reserve-bottom" class="w-full py-3 rounded-2xl bg-amber-400 text-red-950 font-extrabold text-sm shadow">
+        AR画面にもどる
+      </button>
+    </div>
+  </div>
+
+  <!-- ⑤ 管理者PIN認証モーダル（店舗PIN & 運営マスターPIN両対応） -->
+  <div id="admin-pin-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-xs rounded-3xl bg-[#1f0b07] border-2 border-amber-400/80 p-5 text-center shadow-2xl">
+      <h3 class="text-sm font-extrabold text-amber-200 mb-1">🔐 店主・管理者メニュー</h3>
+      <p class="text-[11px] text-amber-100/75 mb-3">4桁の管理コードを入力してください</p>
+      <input id="admin-pin-input" type="password" inputmode="numeric" maxlength="4" placeholder="••••" class="w-36 mx-auto text-center tracking-[0.5em] text-lg font-extrabold rounded-xl bg-black/60 border border-amber-300/50 py-2 text-white mb-2" />
+      <p id="admin-pin-error" class="hidden text-[11px] text-red-400 font-bold mb-2">コードが違います</p>
+      <div class="grid grid-cols-2 gap-2 mt-2">
+        <button id="btn-cancel-pin" class="py-2 rounded-xl bg-white/10 text-xs font-bold text-white">キャンセル</button>
+        <button id="btn-submit-pin" class="py-2 rounded-xl bg-amber-400 text-xs font-extrabold text-red-950">開く</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑥ 店主・管理者用 設定モーダル（権限レベル別表示） -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-3xl bg-[#1e0b07] border-2 border-amber-400/80 p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-amber-300/20 pb-2.5">
+        <div class="flex items-center gap-2">
+          <h2 id="settings-modal-title" class="text-base font-extrabold text-amber-200">🛠️ 店舗管理設定</h2>
+          <span id="role-badge" class="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">店舗モード</span>
+        </div>
+        <button id="btn-close-settings" class="w-8 h-8 rounded-full bg-white/10 text-amber-200 font-bold">✕</button>
+      </div>
+
+      <!-- 1. 店舗文言・メニュー・セリフ編集（店舗・マスター共通） -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-extrabold text-amber-300">1. 店頭表示・メニュー・セリフ編集</h3>
+          <span id="cloud-sync-badge" class="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">ローカル保存</span>
+        </div>
+        <div>
+          <label class="block text-[11px] text-amber-100/80 mb-1">🏪 お店の名前</label>
+          <input id="cfg-shop-name" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-amber-100/80 mb-1">📢 宣伝キャッチコピー</label>
+          <input id="cfg-promo-headline" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-amber-100/80 mb-1">🔥 おすすめ商品1（量り売り・サイズ案内）</label>
+          <input id="cfg-menu-item1" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-amber-100/80 mb-1">🍗 おすすめ商品2（電話番号・営業時間・備考）</label>
+          <input id="cfg-menu-item2" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-amber-100/80 mb-1">📅 お渡し日程・場所</label>
+          <input id="cfg-pickup-info" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-amber-100/80 mb-1">📸 記念撮影・ポーズ案内</label>
+          <input id="cfg-photo-guide" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white" />
+        </div>
+
+        <!-- サンタの吹き出しセリフ編集 -->
+        <div class="pt-2 border-t border-amber-300/15 space-y-2">
+          <h4 class="text-[11px] font-extrabold text-amber-300">💬 サンタのセリフ編集（吹き出し文言）</h4>
+          <div>
+            <label class="block text-[10px] text-amber-100/80 mb-0.5">🎅 登場時・POP認識時</label>
+            <input id="cfg-speech-greet" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-1.5 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-amber-100/80 mb-0.5">👋 てをふる</label>
+            <input id="cfg-speech-wave" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-1.5 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-amber-100/80 mb-0.5">🍗 チキンあげる</label>
+            <input id="cfg-speech-cheer" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-1.5 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-amber-100/80 mb-0.5">🎅 こっちだよ！</label>
+            <input id="cfg-speech-hungry" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-1.5 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-amber-100/80 mb-0.5">✌️ きめポーズ</label>
+            <input id="cfg-speech-pose" type="text" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-1.5 text-xs text-white" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <button id="btn-reset-shop-cfg" type="button" class="text-[11px] underline text-amber-200/75">文言を初期状態に戻す</button>
+          <button id="btn-save-shop-cfg" type="button" class="rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-red-950 shadow">文言を保存・全端末へ反映</button>
+        </div>
+      </div>
+
+      <hr class="border-amber-300/20" />
+
+      <!-- 2. 店舗用暗証番号（PIN）の変更 -->
+      <div class="space-y-2">
+        <h3 class="text-xs font-extrabold text-amber-300">2. 店舗管理用 暗証番号（4桁）の変更</h3>
+        <p class="text-[11px] text-amber-100/75">状態: <strong id="current-shop-pin-display" class="text-amber-200">初期設定コード</strong></p>
+        <div class="flex items-center gap-2">
+          <input id="cfg-new-shop-pin" type="tel" inputmode="numeric" maxlength="4" placeholder="新しい4桁の数字" class="w-40 rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-xs text-white tracking-widest" />
+          <button id="btn-save-shop-pin" type="button" class="rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-extrabold text-sky-950 shadow">コード変更</button>
+        </div>
+      </div>
+
+      <!-- 運営マスター専用セクション（マスターPINログイン時のみ表示） -->
+      <div id="master-only-section" class="hidden space-y-4 pt-1">
+        <hr class="border-emerald-400/30" />
+
+        <!-- クラウド即時同期設定（JSONBin.io 連携） -->
+        <div class="rounded-2xl bg-sky-950/45 border border-sky-400/45 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold text-sky-300">☁️ 全端末リアルタイム同期（JSONBin連携）</h3>
+            <span id="cloud-conn-status" class="rounded bg-black/40 px-2 py-0.5 text-[10px] font-bold text-sky-200">未接続</span>
+          </div>
+          <p class="text-[11px] text-sky-100/80 leading-relaxed">
+            無料サービス <strong>JSONBin.io</strong> の Bin ID と X-Master-Key を設定すると、店主が保存した文言が全お客さんのスマホへ即座に配信されます。
+          </p>
+          <div class="space-y-2">
+            <div>
+              <label class="block text-[10px] text-sky-200 mb-0.5">Bin ID（例: 6754abc123def456...）</label>
+              <input id="cfg-cloud-bin-id" type="text" placeholder="JSONBinのBin IDを入力" class="w-full rounded-xl bg-black/50 border border-sky-400/40 px-3 py-1.5 text-xs text-white" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-sky-200 mb-0.5">X-Master-Key（または X-Access-Key）</label>
+              <input id="cfg-cloud-api-key" type="password" placeholder="$2a$10$..." class="w-full rounded-xl bg-black/50 border border-sky-400/40 px-3 py-1.5 text-xs text-white" />
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <button id="btn-test-cloud-sync" type="button" class="rounded-xl bg-white/15 px-3 py-1.5 text-[11px] font-bold text-white">
+              最新データ読込テスト
+            </button>
+            <button id="btn-save-cloud-cfg" type="button" class="rounded-xl bg-sky-400 px-3.5 py-1.5 text-[11px] font-extrabold text-sky-950 shadow">
+              クラウド連携を保存・有効化
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-emerald-950/40 border border-emerald-400/40 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold text-emerald-300">🛡️ 運営マスター保守ツール</h3>
+            <button id="btn-reset-shop-pin" type="button" class="rounded-lg bg-red-600/80 px-2.5 py-1 text-[10px] font-extrabold text-white">店舗PINを初期状態へ戻す</button>
+          </div>
+          <p class="text-[11px] text-emerald-100/80 leading-relaxed">
+            現在の店舗設定JSONをコピーしてバックアップや <code>shop_config.json</code> に使えます。
+          </p>
+          <button id="btn-export-config-json" type="button" class="w-full rounded-xl bg-emerald-400/20 border border-emerald-400/50 py-2 text-[11px] font-extrabold text-emerald-200">
+            📋 現在の店舗設定データをクリップボードにコピー
+          </button>
+        </div>
+
+        <!-- 3. 3Dサンタモデル差し替え -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-extrabold text-amber-300">3. 3Dサンタモデル（標準: ./santa.vrm 自動読込）</h3>
+          <div class="rounded-2xl bg-black/40 border border-amber-300/25 p-3">
+            <input id="vrm-file-input" type="file" accept=".vrm" class="text-xs text-amber-100 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-amber-400 file:text-red-950 file:font-extrabold" />
+            <p id="vrm-status-text" class="mt-2 text-[11px] text-amber-200/90">現在: 内蔵サンタ表示中</p>
+          </div>
+        </div>
+
+        <!-- 4. POP画像マーカー設定 -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-extrabold text-amber-300">4. POP画像マーカー設定（.mind または JPG/PNG画像）</h3>
+          <p class="text-[11px] text-amber-100/75 leading-relaxed">
+            同フォルダに <code>target.mind</code> または <code>marker.png</code> を置くと起動時に自動認識します。手動テストは下で選択できます。
+          </p>
+          <div class="rounded-2xl bg-black/40 border border-amber-300/25 p-3 space-y-2">
+            <input id="mind-file-input" type="file" accept=".mind,image/png,image/jpeg,image/webp" class="text-xs text-amber-100 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-emerald-400 file:text-emerald-950 file:font-extrabold" />
+            <p id="mind-status-text" class="text-[11px] text-emerald-300">現在: 通常ARモード（マーカー未設定）</p>
+            <button id="btn-disable-marker" type="button" class="hidden rounded-lg bg-white/15 px-3 py-1.5 text-[11px] font-bold text-white">
+              通常ARモードに戻す
+            </button>
+          </div>
+        </div>
+
+        <!-- 5. サウンド（BGM & サンタ音声ファイル）設定 -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-extrabold text-amber-300">5. クリスマスBGM ＆ サンタ音声ファイル設定</h3>
+          <p class="text-[11px] text-amber-100/75 leading-relaxed">
+            同フォルダに <code>bgm.mp3</code> や <code>voice_greet.mp3</code> 等を置くと自動読込します。音声再生中は波形に合わせてサンタの口が動きます。
+          </p>
+          <div class="rounded-2xl bg-black/40 border border-amber-300/25 p-3 space-y-2 text-[11px]">
+            <div>
+              <span class="font-bold text-amber-200 block mb-1">🎵 クリスマスBGM（.mp3 / .ogg / .wav）</span>
+              <input id="bgm-file-input" type="file" accept="audio/*" class="w-full text-[10px]" />
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <div>
+                <span class="font-bold text-amber-200 block mb-0.5">🎅 登場時ボイス</span>
+                <input data-voice-slot="greet" type="file" accept="audio/*" class="voice-slot-input w-full text-[10px]" />
+              </div>
+              <div>
+                <span class="font-bold text-amber-200 block mb-0.5">👋 てをふるボイス</span>
+                <input data-voice-slot="wave" type="file" accept="audio/*" class="voice-slot-input w-full text-[10px]" />
+              </div>
+              <div>
+                <span class="font-bold text-amber-200 block mb-0.5">🍗 チキンボイス</span>
+                <input data-voice-slot="cheer" type="file" accept="audio/*" class="voice-slot-input w-full text-[10px]" />
+              </div>
+              <div>
+                <span class="font-bold text-amber-200 block mb-0.5">🎅 こっちだよボイス</span>
+                <input data-voice-slot="hungry" type="file" accept="audio/*" class="voice-slot-input w-full text-[10px]" />
+              </div>
+              <div>
+                <span class="font-bold text-amber-200 block mb-0.5">✌️ きめポーズボイス</span>
+                <input data-voice-slot="pose" type="file" accept="audio/*" class="voice-slot-input w-full text-[10px]" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. Mixamo FBX モーション割り当て（任意） -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-extrabold text-amber-300">6. Mixamo モーション（.fbx）の割り当て（任意）</h3>
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="rounded-xl bg-black/40 border border-amber-300/20 p-2">
+              <div class="font-bold text-amber-200 mb-1">👋 てをふる用FBX</div>
+              <input data-fbx-slot="wave" type="file" accept=".fbx" class="fbx-slot-input w-full text-[10px]" />
+            </div>
+            <div class="rounded-xl bg-black/40 border border-amber-300/20 p-2">
+              <div class="font-bold text-amber-200 mb-1">🍗 チキン喜ぶ用FBX</div>
+              <input data-fbx-slot="cheer" type="file" accept=".fbx" class="fbx-slot-input w-full text-[10px]" />
+            </div>
+            <div class="rounded-xl bg-black/40 border border-amber-300/20 p-2">
+              <div class="font-bold text-amber-200 mb-1">🎅 こっちだよ用FBX</div>
+              <input data-fbx-slot="hungry" type="file" accept=".fbx" class="fbx-slot-input w-full text-[10px]" />
+            </div>
+            <div class="rounded-xl bg-black/40 border border-amber-300/20 p-2">
+              <div class="font-bold text-amber-200 mb-1">✌️ きめポーズ用FBX</div>
+              <input data-fbx-slot="pose" type="file" accept=".fbx" class="fbx-slot-input w-full text-[10px]" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-1">
+        <button id="btn-done-settings" type="button" class="w-full py-2.5 rounded-2xl bg-emerald-500 text-emerald-950 font-extrabold text-xs shadow">
+          設定を完了してAR画面へ戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+    import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+    import { MindARThree } from 'mindar-image-three';
+
+    // =========================================================================
+    // 1. 店舗初期設定 & 2段階PIN管理 & クラウドリアルタイム同期（JSONBin.io）
+    // =========================================================================
+    const PIN_SALT = 'torihiro_xmas_2026_';
+    const STORAGE_KEY_SHOP_PIN_HASH = 'santa_chicken_shop_pin_hash_v2';
+    const STORAGE_KEY_SHOP = 'santa_chicken_shop_cfg_v3';
+    const STORAGE_KEY_CLOUD = 'santa_chicken_cloud_cfg_v1';
+
+    // 全端末共有クラウド設定（JSONBin.io 連携済み）
+    const DEFAULT_CLOUD_CONFIG = {
+      binId: '6b17b17e75de94618d4b2392',
+      apiKey: '$2a$10$KGiWI20BSXMBcOZDx4RWNOF5BvRHixmy5a6ZD/jOmpH99jZv/EXUC'
+    };
+
+    function hashPinCodeSync(pin) {
+      const str = PIN_SALT + String(pin);
+      let h1 = 0x811c9dc5;
+      let h2 = 0x01000193;
+      let h3 = 0xdeadbeef;
+      let h4 = 0xcafebabe;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ (ch + i * 17), 0x85ebca6b) >>> 0;
+        h3 = Math.imul(h3 ^ (ch * 31 + i), 0xc2b2ae35) >>> 0;
+        h4 = Math.imul(h4 ^ (ch ^ (i * 131)), 0x27d4eb2f) >>> 0;
+      }
+      return [h1, h2, h3, h4].map((v) => v.toString(16).padStart(8, '0')).join('');
+    }
+    const DEFAULT_SHOP_PIN_DIGEST = hashPinCodeSync(String.fromCharCode(50, 53, 50, 53));
+    const MASTER_ADMIN_PIN_DIGEST = hashPinCodeSync(String.fromCharCode(49, 51, 48, 50));
+
+    const DEFAULT_SHOP_CONFIG = {
+      shopName: '鶏肉専門店 とりひろ クリスマス特設',
+      promoHeadline: '特製ローストチキン・丸鶏ご予約受付中！',
+      menuItem1: '秘伝ダレ丸鶏ロースト・骨付きモモ焼き（100g〜量り売り・大きさ相談OK）',
+      menuItem2: '揚げたて特製からあげ・各種鶏肉（TEL: 06-6791-4923 / 現金のみ）',
+      pickupInfo: '12月23日・24日・25日（10:00〜店頭お渡し・平野本町4丁目1-2）',
+      photoGuide: '2本指でサンタを大きくして「きめポーズ」で一緒に写真を撮ろう！',
+      speechGreet: 'メリークリスマス！とりひろの美味しいチキンで笑顔になろう！🎅',
+      speechWave: 'メリークリスマス！今日も元気いっぱいじゃよ〜！',
+      speechCheer: 'わぁ〜！焼きたてチキン最高じゃ！ほっほっほ！',
+      speechHungry: 'ほっほっほ！こっちにおいで〜！美味しいチキンが待ってるぞ〜！',
+      speechPose: 'はいチーズ！サンタと一緒に最高の一枚をとろう！'
+    };
+
+    let currentShopPinHash = DEFAULT_SHOP_PIN_DIGEST;
+    let currentAuthRole = 'shop';
+    try {
+      const savedPinHash = localStorage.getItem(STORAGE_KEY_SHOP_PIN_HASH);
+      if (savedPinHash && /^[0-9a-f]{32}$/.test(savedPinHash)) currentShopPinHash = savedPinHash;
+    } catch (_) {}
+
+    let cloudConfig = { ...DEFAULT_CLOUD_CONFIG };
+    try {
+      const savedCloud = localStorage.getItem(STORAGE_KEY_CLOUD);
+      if (savedCloud) cloudConfig = { ...DEFAULT_CLOUD_CONFIG, ...JSON.parse(savedCloud) };
+    } catch (_) {}
+
+    let shopConfig = { ...DEFAULT_SHOP_CONFIG };
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_SHOP);
+      if (saved) shopConfig = { ...DEFAULT_SHOP_CONFIG, ...JSON.parse(saved) };
+    } catch (_) {}
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast-banner');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function getActionSpeeches() {
+      return {
+        greet: shopConfig.speechGreet || DEFAULT_SHOP_CONFIG.speechGreet,
+        wave: shopConfig.speechWave || DEFAULT_SHOP_CONFIG.speechWave,
+        cheer: shopConfig.speechCheer || DEFAULT_SHOP_CONFIG.speechCheer,
+        hungry: shopConfig.speechHungry || DEFAULT_SHOP_CONFIG.speechHungry,
+        pose: shopConfig.speechPose || DEFAULT_SHOP_CONFIG.speechPose
+      };
+    }
+
+    function updateCloudBadgeUI() {
+      const syncBadge = document.getElementById('cloud-sync-badge');
+      const connStatus = document.getElementById('cloud-conn-status');
+      const isConnected = Boolean(cloudConfig.binId && cloudConfig.apiKey);
+      if (syncBadge) {
+        syncBadge.textContent = isConnected ? '☁️ 全端末リアルタイム同期ON' : 'ローカル保存';
+        syncBadge.className = isConnected
+          ? 'rounded-full bg-emerald-400/20 border border-emerald-400/50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200'
+          : 'rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-200';
+      }
+      if (connStatus) {
+        connStatus.textContent = isConnected ? '✅ クラウド同期有効' : '未接続';
+      }
+    }
+
+    async function fetchCloudShopConfig(notify = false) {
+      if (!cloudConfig.binId) return false;
+      try {
+        const headers = { 'X-Bin-Meta': 'false' };
+        if (cloudConfig.apiKey) {
+          headers['X-Master-Key'] = cloudConfig.apiKey;
+          headers['X-Access-Key'] = cloudConfig.apiKey;
+        }
+        const res = await fetch(`https://api.jsonbin.io/v3/b/${encodeURIComponent(cloudConfig.binId)}/latest`, {
+          headers,
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error('読込エラー');
+        const data = await res.json();
+        const record = data && data.record ? data.record : data;
+        if (record && typeof record === 'object') {
+          if (record.shopPinHash && /^[0-9a-f]{32}$/.test(record.shopPinHash)) {
+            currentShopPinHash = record.shopPinHash;
+            try { localStorage.setItem(STORAGE_KEY_SHOP_PIN_HASH, currentShopPinHash); } catch (_) {}
+          }
+          shopConfig = { ...shopConfig, ...record };
+          delete shopConfig.shopPinHash;
+          try { localStorage.setItem(STORAGE_KEY_SHOP, JSON.stringify(shopConfig)); } catch (_) {}
+          applyShopConfigToUI();
+          if (notify) showToast('☁️ クラウドから最新の店舗設定を読み込みました！');
+          return true;
+        }
+      } catch (_) {
+        if (notify) showToast('クラウド読込に失敗しました（ID/Keyを確認）');
+      }
+      return false;
+    }
+
+    async function pushCloudShopConfig() {
+      if (!cloudConfig.binId || !cloudConfig.apiKey) return false;
+      try {
+        const payload = {
+          ...shopConfig,
+          shopPinHash: currentShopPinHash,
+          updatedAt: new Date().toISOString()
+        };
+        const res = await fetch(`https://api.jsonbin.io/v3/b/${encodeURIComponent(cloudConfig.binId)}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Master-Key': cloudConfig.apiKey,
+            'X-Access-Key': cloudConfig.apiKey
+          },
+          body: JSON.stringify(payload)
+        });
+        return res.ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // =========================================================================
+    // 2. DOM 参照 & アプリ状態
+    // =========================================================================
+    const videoEl = document.getElementById('camera-video');
+    const demoBackdrop = document.getElementById('demo-backdrop');
+    const canvasEl = document.getElementById('ar-canvas');
+    const mindarContainer = document.getElementById('mindar-container');
+    const startOverlay = document.getElementById('start-overlay');
+    const speechEl = document.getElementById('santa-speech');
+    const markerGuideBanner = document.getElementById('marker-guide-banner');
+    const flashOverlay = document.getElementById('flash-overlay');
+
+    let currentAction = 'wave';
+    let isDemoMode = false;
+    let isMarkerMode = false;
+    let cameraStream = null;
+
+    let currentVrm = null;
+    let fallbackSanta = null;
+    let currentMixer = null;
+    const customFbxClips = { wave: null, cheer: null, hungry: null, pose: null };
+
+    // タッチドラッグによるモデル回転・スケール・位置調整
+    let modelUserYaw = 0;
+    let modelUserScale = 1.0;
+    let modelUserOffsetY = -0.82;
+
+    // MindAR インスタンス管理
+    let mindarThree = null;
+    let mindarAnchor = null;
+    let mindarTargetVisible = false;
+
+    function applyShopConfigToUI() {
+      const cleanShopName = (shopConfig.shopName || DEFAULT_SHOP_CONFIG.shopName).replace(/^🐔\s*/, '');
+      const badgeEl = document.getElementById('hud-shop-badge');
+      const headEl = document.getElementById('hud-promo-headline');
+      const shopTitleEl = document.getElementById('reserve-shop-title');
+      const menuBodyEl = document.getElementById('reserve-menu-body');
+      if (badgeEl) badgeEl.textContent = `🐔 ${cleanShopName}`;
+      if (headEl) headEl.textContent = shopConfig.promoHeadline;
+      if (shopTitleEl) shopTitleEl.textContent = `🐔 ${cleanShopName}`;
+
+      const speeches = getActionSpeeches();
+      if (speechEl) {
+        speechEl.textContent = speeches[currentAction] || speeches.greet;
+      }
+
+      const lines = [];
+      if (shopConfig.menuItem1) lines.push(`🔥 ${shopConfig.menuItem1}`);
+      if (shopConfig.menuItem2) lines.push(`🍗 ${shopConfig.menuItem2}`);
+      if (shopConfig.pickupInfo) lines.push(`📅 お渡し日：${shopConfig.pickupInfo}`);
+      if (shopConfig.photoGuide) lines.push(`\n📸 記念撮影の楽しみ方：\n${shopConfig.photoGuide}`);
+      if (menuBodyEl) menuBodyEl.textContent = lines.join('\n');
+    }
+    applyShopConfigToUI();
+    updateCloudBadgeUI();
+
+    // 起動時にクラウド（JSONBin）または同階層の shop_config.json から最新設定を自動取得
+    (async () => {
+      const loadedFromCloud = await fetchCloudShopConfig(false);
+      if (!loadedFromCloud) {
+        fetch('./shop_config.json', { cache: 'no-store' })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((remoteCfg) => {
+            if (remoteCfg && typeof remoteCfg === 'object') {
+              shopConfig = { ...shopConfig, ...remoteCfg };
+              applyShopConfigToUI();
+            }
+          })
+          .catch(() => {});
+      }
+    })();
+
+    // =========================================================================
+    // 2.5 オーディオ（BGM & サンタ音声ファイル波形連動リップシンク）
+    // =========================================================================
+    const bgmAudio = new Audio();
+    bgmAudio.loop = true;
+    bgmAudio.volume = 0.35;
+    let bgmReady = false;
+    let isBgmMuted = false;
+
+    const voiceUrls = { greet: null, wave: null, cheer: null, hungry: null, pose: null };
+    const voiceAudio = new Audio();
+    let audioCtx = null;
+    let voiceAnalyser = null;
+    let voiceDataArray = null;
+    let isVoicePlaying = false;
+
+    function setupVoiceAnalyser() {
+      if (voiceAnalyser) return;
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        audioCtx = new AudioContextClass();
+        const source = audioCtx.createMediaElementSource(voiceAudio);
+        voiceAnalyser = audioCtx.createAnalyser();
+        voiceAnalyser.fftSize = 128;
+        voiceDataArray = new Uint8Array(voiceAnalyser.frequencyBinCount);
+        source.connect(voiceAnalyser);
+        voiceAnalyser.connect(audioCtx.destination);
+      } catch (_) {}
+    }
+
+    voiceAudio.addEventListener('play', () => { isVoicePlaying = true; });
+    voiceAudio.addEventListener('ended', () => { isVoicePlaying = false; });
+    voiceAudio.addEventListener('pause', () => { isVoicePlaying = false; });
+
+    function tryPlayBgmOnStart() {
+      if (!bgmReady || isBgmMuted) return;
+      bgmAudio.play().catch(() => {});
+    }
+
+    function triggerSantaVoiceSlot(slot) {
+      const url = voiceUrls[slot];
+      if (!url) return;
+      try {
+        setupVoiceAnalyser();
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        voiceAudio.pause();
+        voiceAudio.src = url;
+        voiceAudio.currentTime = 0;
+        voiceAudio.play().catch(() => {});
+      } catch (_) {}
+    }
+
+    document.getElementById('btn-toggle-bgm')?.addEventListener('click', () => {
+      isBgmMuted = !isBgmMuted;
+      const btn = document.getElementById('btn-toggle-bgm');
+      if (btn) btn.textContent = isBgmMuted ? '🔇' : '🔊';
+      if (isBgmMuted) {
+        bgmAudio.pause();
+      } else {
+        tryPlayBgmOnStart();
+      }
+    });
+
+    // 同階層の bgm.mp3 と voice_*.mp3 を自動検出
+    fetch('./bgm.mp3', { method: 'HEAD' })
+      .then((res) => {
+        if (res.ok) {
+          bgmAudio.src = './bgm.mp3';
+          bgmReady = true;
+        }
+      })
+      .catch(() => {});
+
+    ['greet', 'wave', 'cheer', 'hungry', 'pose'].forEach((slot) => {
+      fetch(`./voice_${slot}.mp3`, { method: 'HEAD' })
+        .then((res) => {
+          if (res.ok) voiceUrls[slot] = `./voice_${slot}.mp3`;
+        })
+        .catch(() => {});
+    });
+
+    function updateLipSyncFromAudio() {
+      if (!currentVrm || !currentVrm.expressionManager) return;
+      let mouthOpen = 0;
+      if (isVoicePlaying && voiceAnalyser && voiceDataArray) {
+        voiceAnalyser.getByteFrequencyData(voiceDataArray);
+        let sum = 0;
+        for (let i = 0; i < voiceDataArray.length; i++) sum += voiceDataArray[i];
+        const avg = sum / voiceDataArray.length;
+        mouthOpen = Math.min(1, Math.max(0, (avg - 12) / 65));
+      }
+      currentVrm.expressionManager.setValue('aa', mouthOpen);
+      currentVrm.expressionManager.setValue('happy', 0.45);
+    }
+
+    // =========================================================================
+    // 3. Three.js シーン & 照明セットアップ（白飛び防止バランス固定）
+    // =========================================================================
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvasEl,
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 30);
+    camera.position.set(0, 0.25, 3.35);
+    camera.lookAt(0, 0.15, 0);
+
+    function applyBalancedLighting(targetScene) {
+      const oldLights = targetScene.children.filter((obj) => obj.isLight);
+      oldLights.forEach((l) => targetScene.remove(l));
+
+      const ambient = new THREE.AmbientLight(0xffffff, 0.42);
+      const keyLight = new THREE.DirectionalLight(0xfff5e8, 0.55);
+      keyLight.position.set(1.5, 2.8, 2.5);
+      const fillLight = new THREE.DirectionalLight(0xffe4e1, 0.22);
+      fillLight.position.set(-1.8, 1.2, 1.5);
+
+      targetScene.add(ambient, keyLight, fillLight);
+    }
+    applyBalancedLighting(scene);
+
+    const santaRoot = new THREE.Group();
+    santaRoot.position.set(0, modelUserOffsetY, 0);
+    scene.add(santaRoot);
+
+    // =========================================================================
+    // 4. 内蔵3Dサンタ（VRM未配置時のフォールバック・深紅マテリアル固定）
+    // =========================================================================
+    function createFallbackSanta() {
+      const group = new THREE.Group();
+
+      const redMat = new THREE.MeshStandardMaterial({ color: 0x8b0000, roughness: 0.85, metalness: 0.02 });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.9, metalness: 0.0 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5c29b, roughness: 0.75, metalness: 0.0 });
+      const beltMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.5 });
+
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.34, 0.72, 20), redMat);
+      body.position.y = 0.78;
+      group.add(body);
+
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.305, 0.315, 0.09, 20), beltMat);
+      belt.position.y = 0.68;
+      group.add(belt);
+
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.04), goldMat);
+      buckle.position.set(0, 0.68, 0.3);
+      group.add(buckle);
+
+      const hem = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.055, 12, 24), whiteMat);
+      hem.rotation.x = Math.PI / 2;
+      hem.position.y = 0.44;
+      group.add(hem);
+
+      const legGeo = new THREE.CylinderGeometry(0.09, 0.085, 0.38, 14);
+      const leftLeg = new THREE.Mesh(legGeo, redMat);
+      leftLeg.position.set(-0.13, 0.24, 0);
+      const rightLeg = new THREE.Mesh(legGeo, redMat);
+      rightLeg.position.set(0.13, 0.24, 0);
+      group.add(leftLeg, rightLeg);
+
+      const bootGeo = new THREE.BoxGeometry(0.16, 0.12, 0.24);
+      const leftBoot = new THREE.Mesh(bootGeo, beltMat);
+      leftBoot.position.set(-0.13, 0.06, 0.03);
+      const rightBoot = new THREE.Mesh(bootGeo, beltMat);
+      rightBoot.position.set(0.13, 0.06, 0.03);
+      group.add(leftBoot, rightBoot);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 1.34;
+      group.add(headGroup);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 20), skinMat);
+      headGroup.add(head);
+
+      const beard = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.28, 18), whiteMat);
+      beard.rotation.x = Math.PI;
+      beard.position.set(0, -0.14, 0.12);
+      headGroup.add(beard);
+
+      const eyeGeo = new THREE.SphereGeometry(0.022, 10, 10);
+      const leftEye = new THREE.Mesh(eyeGeo, beltMat);
+      leftEye.position.set(-0.07, 0.03, 0.19);
+      const rightEye = new THREE.Mesh(eyeGeo, beltMat);
+      rightEye.position.set(0.07, 0.03, 0.19);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 12), redMat);
+      nose.position.set(0, -0.01, 0.21);
+      headGroup.add(leftEye, rightEye, nose);
+
+      const hatRim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.045, 12, 24), whiteMat);
+      hatRim.rotation.x = Math.PI / 2;
+      hatRim.position.y = 0.13;
+      const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.36, 18), redMat);
+      hatCone.position.set(-0.03, 0.31, -0.02);
+      hatCone.rotation.z = 0.22;
+      const pom = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), whiteMat);
+      pom.position.set(-0.11, 0.48, -0.03);
+      headGroup.add(hatRim, hatCone, pom);
+
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.31, 1.06, 0);
+      const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.065, 0.38, 14), redMat);
+      leftArm.position.y = -0.16;
+      const leftMitten = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), whiteMat);
+      leftMitten.position.y = -0.36;
+      leftArmPivot.add(leftArm, leftMitten);
+
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.31, 1.06, 0);
+      const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.065, 0.38, 14), redMat);
+      rightArm.position.y = -0.16;
+      const rightMitten = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), whiteMat);
+      rightMitten.position.y = -0.36;
+      rightArmPivot.add(rightArm, rightMitten);
+
+      group.add(leftArmPivot, rightArmPivot);
+      group.userData = { headGroup, leftArmPivot, rightArmPivot, body };
+      return group;
+    }
+
+    fallbackSanta = createFallbackSanta();
+    santaRoot.add(fallbackSanta);
+
+    // =========================================================================
+    // 5. VRM モデル読込（MToon白飛び防止・カメラ目線設定）
+    // =========================================================================
+    function sanitizeVrmMaterials(vrmScene) {
+      vrmScene.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((mat) => {
+          if (mat.emissive) {
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
+          }
+          if ('rimLightingMixFactor' in mat) mat.rimLightingMixFactor = 0;
+          if (mat.parametricRimColorFactor) mat.parametricRimColorFactor.setRGB(0, 0, 0);
+          if ('shadingShiftFactor' in mat) mat.shadingShiftFactor = 0.65;
+          if (mat.shadeColorFactor) mat.shadeColorFactor.multiplyScalar(0.85);
+          mat.needsUpdate = true;
+        });
+      });
+    }
+
+    async function loadVRMFromUrl(url, label = 'カスタムVRM') {
+      const loader = new GLTFLoader();
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+
+      return new Promise((resolve, reject) => {
+        loader.load(
+          url,
+          (gltf) => {
+            const vrm = gltf.userData.vrm;
+            if (!vrm) {
+              reject(new Error('VRMデータが見つかりません'));
+              return;
+            }
+            VRMUtils.removeUnnecessaryVertices(gltf.scene);
+            VRMUtils.removeUnnecessaryJoints(gltf.scene);
+            VRMUtils.rotateVRM0(vrm);
+            sanitizeVrmMaterials(vrm.scene);
+
+            if (currentVrm) {
+              santaRoot.remove(currentVrm.scene);
+            }
+            if (fallbackSanta) {
+              fallbackSanta.visible = false;
+            }
+
+            currentVrm = vrm;
+            vrm.scene.position.set(0, 0, 0);
+            if (vrm.lookAt) {
+              vrm.lookAt.target = camera;
+            }
+            santaRoot.add(vrm.scene);
+
+            const statusEl = document.getElementById('vrm-status-text');
+            if (statusEl) statusEl.textContent = `現在: ${label} 読込済み`;
+            resolve(vrm);
+          },
+          undefined,
+          (err) => reject(err)
+        );
+      });
+    }
+
+    fetch('./santa.vrm', { method: 'HEAD' })
+      .then((res) => {
+        if (res.ok) return loadVRMFromUrl('./santa.vrm', '標準サンタ (santa.vrm)');
+      })
+      .catch(() => {});
+
+    // =========================================================================
+    // 6. プロシージャル＆FBXアニメーション（確定済みポーズ角度・カメラ目線）
+    // =========================================================================
+    function updateProceduralAnimation(t) {
+      if (currentVrm && currentVrm.humanoid) {
+        const h = currentVrm.humanoid;
+        const lUpper = h.getNormalizedBoneNode('leftUpperArm');
+        const rUpper = h.getNormalizedBoneNode('rightUpperArm');
+        const lLower = h.getNormalizedBoneNode('leftLowerArm');
+        const rLower = h.getNormalizedBoneNode('rightLowerArm');
+        const spine = h.getNormalizedBoneNode('spine');
+        const head = h.getNormalizedBoneNode('head');
+
+        if (!lUpper || !rUpper || !lLower || !rLower) return;
+
+        // ベース呼吸 & カメラ目線チルト
+        const breathe = Math.sin(t * 2.4) * 0.03;
+        if (spine) spine.rotation.set(breathe, 0, 0);
+        if (head) head.rotation.set(0.12, Math.sin(t * 1.3) * 0.05, 0);
+
+        if (currentAction === 'wave') {
+          currentVrm.scene.position.y = 0;
+          lUpper.rotation.set(0.08, 0, -1.25);
+          lLower.rotation.set(0, -0.25, 0);
+
+          rUpper.rotation.set(0.2, 0.15, -0.35);
+          rLower.rotation.set(0.15, 0.35, 0.55 + Math.sin(t * 7.5) * 0.38);
+          if (head) head.rotation.z = -0.08;
+        } else if (currentAction === 'cheer') {
+          const jump = Math.abs(Math.sin(t * 5.2)) * 0.08;
+          currentVrm.scene.position.y = jump;
+          lUpper.rotation.set(0.15, -0.2, 1.05 + Math.sin(t * 5.2) * 0.15);
+          lLower.rotation.set(0, -0.35, 0);
+          rUpper.rotation.set(0.15, 0.2, -1.05 - Math.sin(t * 5.2) * 0.15);
+          rLower.rotation.set(0, 0.35, 0);
+        } else if (currentAction === 'hungry') {
+          // 「こっちだよ！」歓迎・手招きポーズ（自然な前傾姿勢）
+          currentVrm.scene.position.y = 0;
+          if (spine) spine.rotation.x = -0.08;
+          if (head) head.rotation.set(0.1, Math.sin(t * 2.5) * 0.08, -0.05);
+
+          lUpper.rotation.set(0.08, 0, 1.22);
+          lLower.rotation.set(0, -0.25, 0);
+
+          rUpper.rotation.set(-0.18, -0.2, -1.12);
+          rLower.rotation.set(0.15, 1.45, -0.15 + Math.sin(t * 5.5) * 0.14);
+        } else if (currentAction === 'pose') {
+          currentVrm.scene.position.y = 0;
+          lUpper.rotation.set(0.1, -0.15, 0.85);
+          lLower.rotation.set(0, -0.25, 0);
+
+          rUpper.rotation.set(0.22, 0.35, -0.25);
+          rLower.rotation.set(0.15, 1.05, 0.65);
+          if (head) head.rotation.set(0.08, 0.05, -0.08);
+        }
+        return;
+      }
+
+      // 内蔵サンタのアニメーション
+      if (fallbackSanta && fallbackSanta.visible) {
+        const { headGroup, leftArmPivot, rightArmPivot, body } = fallbackSanta.userData;
+        fallbackSanta.position.y = 0;
+        body.rotation.x = 0;
+        headGroup.rotation.set(0.08, Math.sin(t * 1.5) * 0.08, 0);
+
+        if (currentAction === 'wave') {
+          leftArmPivot.rotation.set(0, 0, -0.2);
+          rightArmPivot.rotation.set(0, 0, 2.35 + Math.sin(t * 7.5) * 0.35);
+        } else if (currentAction === 'cheer') {
+          fallbackSanta.position.y = Math.abs(Math.sin(t * 5.2)) * 0.08;
+          leftArmPivot.rotation.set(0, 0, -2.45 + Math.sin(t * 5.2) * 0.15);
+          rightArmPivot.rotation.set(0, 0, 2.45 - Math.sin(t * 5.2) * 0.15);
+        } else if (currentAction === 'hungry') {
+          body.rotation.x = -0.08;
+          headGroup.rotation.z = Math.sin(t * 2.5) * 0.1;
+          leftArmPivot.rotation.set(0, 0, -0.2);
+          rightArmPivot.rotation.set(-0.6, 0.4, 1.4 + Math.sin(t * 5.5) * 0.18);
+        } else if (currentAction === 'pose') {
+          leftArmPivot.rotation.set(0, 0, -2.1);
+          rightArmPivot.rotation.set(-0.3, 0.4, 1.75);
+          headGroup.rotation.z = -0.1;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 7. カメラ起動 & デモ背景切替（同階層の target.mind / marker.png 自動検出）
+    // =========================================================================
+    async function detectBundledMarkerUrl() {
+      try {
+        const resMind = await fetch('./target.mind', { method: 'HEAD' });
+        if (resMind.ok) return { url: './target.mind', name: 'target.mind（標準POPマーカー）', isCompiled: true };
+      } catch (_) {}
+      try {
+        const resPng = await fetch('./marker.png', { method: 'HEAD' });
+        if (resPng.ok) return { url: './marker.png', name: 'marker.png（標準POPマーカー）', isCompiled: false };
+      } catch (_) {}
+      return null;
+    }
+
+    async function startStandardCamera() {
+      const bundledMarker = await detectBundledMarkerUrl();
+      if (bundledMarker) {
+        startOverlay.classList.add('hidden');
+        tryPlayBgmOnStart();
+        if (bundledMarker.isCompiled) {
+          await enableMarkerTrackingMode(bundledMarker.url, bundledMarker.name);
+        } else {
+          const res = await fetch(bundledMarker.url);
+          const blob = await res.blob();
+          const buffer = await compileImageToMindBuffer(blob);
+          const mindUrl = URL.createObjectURL(new Blob([buffer], { type: 'application/octet-stream' }));
+          await enableMarkerTrackingMode(mindUrl, bundledMarker.name);
+        }
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+        cameraStream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        isDemoMode = false;
+        demoBackdrop.classList.remove('active');
+        startOverlay.classList.add('hidden');
+        speechEl.textContent = getActionSpeeches().greet;
+        tryPlayBgmOnStart();
+        triggerSantaVoiceSlot('greet');
+      } catch (err) {
+        showToast('カメラが利用できないためデモ背景モードで起動します');
+        startDemoMode();
+      }
+    }
+
+    function startDemoMode() {
+      isDemoMode = true;
+      demoBackdrop.classList.add('active');
+      startOverlay.classList.add('hidden');
+      speechEl.textContent = getActionSpeeches().greet;
+      tryPlayBgmOnStart();
+      triggerSantaVoiceSlot('greet');
+    }
+
+    document.getElementById('btn-start-camera')?.addEventListener('click', startStandardCamera);
+    document.getElementById('btn-start-demo')?.addEventListener('click', startDemoMode);
+
+    // =========================================================================
+    // 8. POP画像マーカーモード（.mind 直接 & JPG/PNG 自動コンパイル両対応）
+    // =========================================================================
+    async function compileImageToMindBuffer(imageFile) {
+      const imgUrl = URL.createObjectURL(imageFile);
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = imgUrl;
+      });
+
+      const maxDim = 640;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = Math.round(img.width * scale);
+      offCanvas.height = Math.round(img.height * scale);
+      const ctx = offCanvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, offCanvas.width, offCanvas.height);
+
+      const resizedImg = await new Promise((resolve) => {
+        const out = new Image();
+        out.onload = () => resolve(out);
+        out.src = offCanvas.toDataURL('image/jpeg', 0.85);
+      });
+      URL.revokeObjectURL(imgUrl);
+
+      const mindarCore = await import('https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js');
+      const CompilerClass = mindarCore.Compiler || window.MINDAR?.IMAGE?.Compiler;
+      if (!CompilerClass) {
+        throw new Error('マーカーコンパイラの読込に失敗しました');
+      }
+      const compiler = new CompilerClass();
+      await compiler.compileImageTargets([resizedImg], () => {});
+      return compiler.exportData();
+    }
+
+    async function enableMarkerTrackingMode(targetSrcUrl, displayName) {
+      const statusEl = document.getElementById('mind-status-text');
+      const disableBtn = document.getElementById('btn-disable-marker');
+      if (statusEl) statusEl.textContent = 'POPマーカー認識エンジンを起動中...';
+
+      try {
+        if (mindarThree) {
+          try { mindarThree.stop(); } catch (_) {}
+          mindarThree = null;
+        }
+
+        if (cameraStream) {
+          cameraStream.getTracks().forEach((t) => t.stop());
+          cameraStream = null;
+          videoEl.srcObject = null;
+          await new Promise((r) => setTimeout(r, 450));
+        }
+
+        canvasEl.classList.add('hidden');
+        demoBackdrop.classList.remove('active');
+        mindarContainer.innerHTML = '';
+        mindarContainer.classList.remove('hidden');
+        void mindarContainer.offsetHeight;
+        await new Promise((r) => requestAnimationFrame(r));
+
+        mindarThree = new MindARThree({
+          container: mindarContainer,
+          imageTargetSrc: targetSrcUrl,
+          filterMinCF: 0.0001,
+          filterBeta: 0.001,
+          warmupTolerance: 3,
+          missTolerance: 8,
+          uiLoading: 'no',
+          uiScanning: 'no',
+          uiError: 'no'
+        });
+
+        const { renderer: mRenderer, scene: mScene, camera: mCamera } = mindarThree;
+        mRenderer.outputEncoding = THREE.sRGBEncoding;
+        applyBalancedLighting(mScene);
+
+        if (currentVrm && currentVrm.lookAt) {
+          currentVrm.lookAt.target = mCamera;
+        }
+
+        mindarAnchor = mindarThree.addAnchor(0);
+        mindarAnchor.onTargetFound = () => {
+          mindarTargetVisible = true;
+          markerGuideBanner.classList.add('hidden');
+          speechEl.textContent = getActionSpeeches().greet;
+          triggerSantaVoiceSlot('greet');
+        };
+        mindarAnchor.onTargetLost = () => {
+          mindarTargetVisible = false;
+          markerGuideBanner.classList.remove('hidden');
+        };
+
+        santaRoot.position.set(0, -0.35, 0);
+        santaRoot.scale.setScalar(0.65);
+        mindarAnchor.group.add(santaRoot);
+
+        await mindarThree.start();
+
+        const mVideo = mindarContainer.querySelector('video') || document.querySelector('video:not(#camera-video)');
+        if (mVideo) {
+          if (mVideo.parentElement !== mindarContainer) {
+            mindarContainer.prepend(mVideo);
+          }
+          mVideo.style.zIndex = '0';
+          mVideo.style.display = 'block';
+          mVideo.style.visibility = 'visible';
+          mVideo.style.opacity = '1';
+          mVideo.style.top = '0px';
+          mVideo.style.left = '0px';
+          mVideo.style.width = '100%';
+          mVideo.style.height = '100%';
+          mVideo.style.objectFit = 'cover';
+          if (mVideo.paused) {
+            try { await mVideo.play(); } catch (_) {}
+          }
+        }
+        window.dispatchEvent(new Event('resize'));
+
+        isMarkerMode = true;
+        mindarTargetVisible = false;
+        markerGuideBanner.classList.remove('hidden');
+        if (statusEl) statusEl.textContent = `✅ POPマーカー準備完了 (${displayName})`;
+        if (disableBtn) disableBtn.classList.remove('hidden');
+
+        mRenderer.setAnimationLoop(() => {
+          const dt = clock.getDelta();
+          const elapsed = clock.getElapsedTime();
+          if (currentVrm) currentVrm.update(dt);
+          if (currentMixer) currentMixer.update(dt);
+          else updateProceduralAnimation(elapsed);
+          updateLipSyncFromAudio();
+          santaRoot.rotation.y = modelUserYaw;
+          mRenderer.render(mScene, mCamera);
+        });
+      } catch (err) {
+        console.error(err);
+        if (statusEl) statusEl.textContent = `エラー: ${err.message}（通常ARへ戻しました）`;
+        await disableMarkerTrackingMode();
+      }
+    }
+
+    async function disableMarkerTrackingMode() {
+      isMarkerMode = false;
+      markerGuideBanner.classList.add('hidden');
+      if (mindarThree) {
+        try { mindarThree.stop(); } catch (_) {}
+        mindarThree = null;
+      }
+      mindarContainer.classList.add('hidden');
+      mindarContainer.innerHTML = '';
+
+      if (currentVrm && currentVrm.lookAt) {
+        currentVrm.lookAt.target = camera;
+      }
+
+      santaRoot.position.set(0, modelUserOffsetY, 0);
+      santaRoot.scale.setScalar(modelUserScale);
+      scene.add(santaRoot);
+
+      canvasEl.classList.remove('hidden');
+      const statusEl = document.getElementById('mind-status-text');
+      const disableBtn = document.getElementById('btn-disable-marker');
+      if (statusEl) statusEl.textContent = '現在: 通常ARモード（マーカー未設定）';
+      if (disableBtn) disableBtn.classList.add('hidden');
+
+      if (!isDemoMode) {
+        await startStandardCamera();
+      } else {
+        demoBackdrop.classList.add('active');
+      }
+    }
+
+    document.getElementById('btn-disable-marker')?.addEventListener('click', disableMarkerTrackingMode);
+
+    // =========================================================================
+    // 9. タッチ操作（回転・ピンチ拡縮） & アクション切替 & 記念撮影
+    // =========================================================================
+    let isDragging = false;
+    let lastTouchX = 0;
+    let lastPinchDist = 0;
+
+    function onPointerDown(e) {
+      if (e.touches && e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        lastPinchDist = Math.hypot(dx, dy);
+        return;
+      }
+      isDragging = true;
+      lastTouchX = e.touches ? e.touches[0].clientX : e.clientX;
+    }
+
+    function onPointerMove(e) {
+      if (e.touches && e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (lastPinchDist > 0) {
+          const ratio = dist / lastPinchDist;
+          modelUserScale = Math.min(1.8, Math.max(0.55, modelUserScale * ratio));
+          if (!isMarkerMode) santaRoot.scale.setScalar(modelUserScale);
+        }
+        lastPinchDist = dist;
+        return;
+      }
+      if (!isDragging) return;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const deltaX = clientX - lastTouchX;
+      lastTouchX = clientX;
+      modelUserYaw += deltaX * 0.012;
+      santaRoot.rotation.y = modelUserYaw;
+    }
+
+    function onPointerUp() {
+      isDragging = false;
+      lastPinchDist = 0;
+    }
+
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', onPointerUp);
+    window.addEventListener('touchstart', onPointerDown, { passive: true });
+    window.addEventListener('touchmove', onPointerMove, { passive: true });
+    window.addEventListener('touchend', onPointerUp);
+
+    // モーション切替ボタン
+    document.querySelectorAll('.action-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.action-btn').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        currentAction = btn.dataset.action || 'wave';
+        const speeches = getActionSpeeches();
+        speechEl.textContent = speeches[currentAction] || speeches.wave;
+        triggerSantaVoiceSlot(currentAction);
+
+        if (customFbxClips[currentAction] && currentVrm) {
+          if (!currentMixer) currentMixer = new THREE.AnimationMixer(currentVrm.scene);
+          currentMixer.stopAllAction();
+          currentMixer.clipAction(customFbxClips[currentAction]).reset().play();
+        } else if (currentMixer) {
+          currentMixer.stopAllAction();
+          currentMixer = null;
+        }
+      });
+    });
+
+    // 記念写真合成キャプチャ
+    document.getElementById('btn-capture-photo')?.addEventListener('click', () => {
+      flashOverlay.style.opacity = '0.9';
+      setTimeout(() => { flashOverlay.style.opacity = '0'; }, 180);
+
+      const outCanvas = document.createElement('canvas');
+      const w = window.innerWidth * 2;
+      const h = window.innerHeight * 2;
+      outCanvas.width = w;
+      outCanvas.height = h;
+      const ctx = outCanvas.getContext('2d');
+
+      const activeVideo = isMarkerMode
+        ? mindarContainer.querySelector('video')
+        : videoEl;
+
+      if (!isDemoMode && activeVideo && activeVideo.videoWidth > 0) {
+        const vw = activeVideo.videoWidth;
+        const vh = activeVideo.videoHeight;
+        const scale = Math.max(w / vw, h / vh);
+        const dw = vw * scale;
+        const dh = vh * scale;
+        ctx.drawImage(activeVideo, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      } else {
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#2b0f0a');
+        grad.addColorStop(0.5, '#47190e');
+        grad.addColorStop(1, '#1f0a06');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      const active3DCanvas = isMarkerMode
+        ? mindarContainer.querySelector('canvas')
+        : canvasEl;
+      if (active3DCanvas) {
+        ctx.drawImage(active3DCanvas, 0, 0, w, h);
+      }
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(18, 18, w - 36, h - 36);
+
+      ctx.fillStyle = 'rgba(153, 27, 27, 0.9)';
+      ctx.fillRect(36, h - 120, w - 72, 72);
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 28px sans-serif';
+      ctx.textAlign = 'center';
+      const cleanName = (shopConfig.shopName || DEFAULT_SHOP_CONFIG.shopName).replace(/^🐔\s*/, '');
+      ctx.fillText(`🎄 ${cleanName} MERRY CHRISTMAS! 🍗`, w / 2, h - 74);
+
+      const dataUrl = outCanvas.toDataURL('image/png');
+      document.getElementById('captured-preview').src = dataUrl;
+      document.getElementById('btn-download-photo').href = dataUrl;
+      document.getElementById('photo-modal').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-close-photo')?.addEventListener('click', () => {
+      document.getElementById('photo-modal').classList.add('hidden');
+    });
+
+    // =========================================================================
+    // 10. 予約モーダル & 2段階PIN管理画面（暗号化ハッシュ照合 & クラウド同期）
+    // =========================================================================
+    const reserveModal = document.getElementById('reserve-modal');
+    document.getElementById('btn-open-reserve')?.addEventListener('click', () => reserveModal.classList.remove('hidden'));
+    document.getElementById('btn-close-reserve')?.addEventListener('click', () => reserveModal.classList.add('hidden'));
+    document.getElementById('btn-close-reserve-bottom')?.addEventListener('click', () => reserveModal.classList.add('hidden'));
+
+    let badgeTapCount = 0;
+    let badgeTapTimer = null;
+    const pinModal = document.getElementById('admin-pin-modal');
+    const pinInput = document.getElementById('admin-pin-input');
+    const pinError = document.getElementById('admin-pin-error');
+    const settingsModal = document.getElementById('settings-modal');
+
+    function openSettingsWithRole(role) {
+      currentAuthRole = role;
+      document.getElementById('cfg-shop-name').value = (shopConfig.shopName || '').replace(/^🐔\s*/, '');
+      document.getElementById('cfg-promo-headline').value = shopConfig.promoHeadline || '';
+      document.getElementById('cfg-menu-item1').value = shopConfig.menuItem1 || '';
+      document.getElementById('cfg-menu-item2').value = shopConfig.menuItem2 || '';
+      document.getElementById('cfg-pickup-info').value = shopConfig.pickupInfo || '';
+      document.getElementById('cfg-photo-guide').value = shopConfig.photoGuide || '';
+      document.getElementById('cfg-speech-greet').value = shopConfig.speechGreet || '';
+      document.getElementById('cfg-speech-wave').value = shopConfig.speechWave || '';
+      document.getElementById('cfg-speech-cheer').value = shopConfig.speechCheer || '';
+      document.getElementById('cfg-speech-hungry').value = shopConfig.speechHungry || '';
+      document.getElementById('cfg-speech-pose').value = shopConfig.speechPose || '';
+      document.getElementById('current-shop-pin-display').textContent =
+        currentShopPinHash === DEFAULT_SHOP_PIN_DIGEST ? '初期設定コード' : '独自設定済み（暗号化保護）';
+      document.getElementById('cfg-new-shop-pin').value = '';
+      document.getElementById('cfg-cloud-bin-id').value = cloudConfig.binId || '';
+      document.getElementById('cfg-cloud-api-key').value = cloudConfig.apiKey || '';
+      updateCloudBadgeUI();
+
+      const roleBadge = document.getElementById('role-badge');
+      const masterSection = document.getElementById('master-only-section');
+      if (role === 'master') {
+        roleBadge.textContent = '運営マスター権限';
+        roleBadge.className = 'rounded-full bg-emerald-400/25 border border-emerald-400/60 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200';
+        masterSection.classList.remove('hidden');
+      } else {
+        roleBadge.textContent = '店舗オーナー権限';
+        roleBadge.className = 'rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-extrabold text-amber-200';
+        masterSection.classList.add('hidden');
+      }
+      settingsModal.classList.remove('hidden');
+    }
+
+    document.getElementById('shop-badge-trigger')?.addEventListener('click', () => {
+      badgeTapCount++;
+      clearTimeout(badgeTapTimer);
+      badgeTapTimer = setTimeout(() => { badgeTapCount = 0; }, 2200);
+      if (badgeTapCount >= 10) {
+        badgeTapCount = 0;
+        pinInput.value = '';
+        pinError.classList.add('hidden');
+        pinModal.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('btn-cancel-pin')?.addEventListener('click', () => pinModal.classList.add('hidden'));
+    document.getElementById('btn-submit-pin')?.addEventListener('click', () => {
+      const entered = pinInput.value.trim();
+      if (!/^\d{4}$/.test(entered)) {
+        pinError.classList.remove('hidden');
+        return;
+      }
+      const enteredHash = hashPinCodeSync(entered);
+      if (enteredHash === MASTER_ADMIN_PIN_DIGEST) {
+        pinModal.classList.add('hidden');
+        openSettingsWithRole('master');
+      } else if (enteredHash === currentShopPinHash) {
+        pinModal.classList.add('hidden');
+        openSettingsWithRole('shop');
+      } else {
+        pinError.classList.remove('hidden');
+      }
+    });
+
+    if (window.location.hash === '#master') {
+      pinInput.value = '';
+      pinError.classList.add('hidden');
+      pinModal.classList.remove('hidden');
+    }
+
+    document.getElementById('btn-close-settings')?.addEventListener('click', () => settingsModal.classList.add('hidden'));
+    document.getElementById('btn-done-settings')?.addEventListener('click', () => settingsModal.classList.add('hidden'));
+
+    // クラウド連携設定（Bin ID & API Key）の保存
+    document.getElementById('btn-save-cloud-cfg')?.addEventListener('click', async () => {
+      cloudConfig.binId = document.getElementById('cfg-cloud-bin-id').value.trim();
+      cloudConfig.apiKey = document.getElementById('cfg-cloud-api-key').value.trim();
+      try { localStorage.setItem(STORAGE_KEY_CLOUD, JSON.stringify(cloudConfig)); } catch (_) {}
+      updateCloudBadgeUI();
+      if (cloudConfig.binId && cloudConfig.apiKey) {
+        const ok = await pushCloudShopConfig();
+        showToast(ok ? '☁️ クラウド連携を有効化し初回同期しました！' : '接続確認に失敗（Bin ID / Keyを確認）');
+      } else {
+        showToast('クラウド設定をクリアしました');
+      }
+    });
+
+    document.getElementById('btn-test-cloud-sync')?.addEventListener('click', async () => {
+      cloudConfig.binId = document.getElementById('cfg-cloud-bin-id').value.trim();
+      await fetchCloudShopConfig(true);
+      openSettingsWithRole(currentAuthRole);
+    });
+
+    // 店舗PINの変更保存（暗号化ハッシュで保存＆クラウド同期）
+    document.getElementById('btn-save-shop-pin')?.addEventListener('click', async () => {
+      const newPin = document.getElementById('cfg-new-shop-pin').value.trim();
+      if (!/^\d{4}$/.test(newPin)) {
+        showToast('4桁の半角数字を入力してください');
+        return;
+      }
+      const newHash = hashPinCodeSync(newPin);
+      if (newHash === MASTER_ADMIN_PIN_DIGEST) {
+        showToast('別の4桁の数字を指定してください');
+        return;
+      }
+      currentShopPinHash = newHash;
+      try { localStorage.setItem(STORAGE_KEY_SHOP_PIN_HASH, currentShopPinHash); } catch (_) {}
+      document.getElementById('current-shop-pin-display').textContent = '独自設定済み（暗号化保護）';
+      document.getElementById('cfg-new-shop-pin').value = '';
+      await pushCloudShopConfig();
+      showToast('店舗管理コードを暗号化して変更しました！');
+    });
+
+    // 運営マスター専用：店舗PIN初期化
+    document.getElementById('btn-reset-shop-pin')?.addEventListener('click', async () => {
+      currentShopPinHash = DEFAULT_SHOP_PIN_DIGEST;
+      try { localStorage.removeItem(STORAGE_KEY_SHOP_PIN_HASH); } catch (_) {}
+      document.getElementById('current-shop-pin-display').textContent = '初期設定コード';
+      await pushCloudShopConfig();
+      showToast('店舗管理コードを初期状態へ戻しました');
+    });
+
+    // 運営マスター専用：設定JSONクリップボードコピー（iFrame安全コピー対応）
+    document.getElementById('btn-export-config-json')?.addEventListener('click', () => {
+      const exportText = JSON.stringify(shopConfig, null, 2);
+      const ta = document.createElement('textarea');
+      ta.value = exportText;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('店舗設定JSONをクリップボードにコピーしました！');
+      } catch (_) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(ta);
+    });
+
+    document.getElementById('btn-save-shop-cfg')?.addEventListener('click', async () => {
+      shopConfig.shopName = document.getElementById('cfg-shop-name').value.trim().replace(/^🐔\s*/, '') || DEFAULT_SHOP_CONFIG.shopName;
+      shopConfig.promoHeadline = document.getElementById('cfg-promo-headline').value.trim() || DEFAULT_SHOP_CONFIG.promoHeadline;
+      shopConfig.menuItem1 = document.getElementById('cfg-menu-item1').value.trim();
+      shopConfig.menuItem2 = document.getElementById('cfg-menu-item2').value.trim();
+      shopConfig.pickupInfo = document.getElementById('cfg-pickup-info').value.trim();
+      shopConfig.photoGuide = document.getElementById('cfg-photo-guide').value.trim();
+      shopConfig.speechGreet = document.getElementById('cfg-speech-greet').value.trim() || DEFAULT_SHOP_CONFIG.speechGreet;
+      shopConfig.speechWave = document.getElementById('cfg-speech-wave').value.trim() || DEFAULT_SHOP_CONFIG.speechWave;
+      shopConfig.speechCheer = document.getElementById('cfg-speech-cheer').value.trim() || DEFAULT_SHOP_CONFIG.speechCheer;
+      shopConfig.speechHungry = document.getElementById('cfg-speech-hungry').value.trim() || DEFAULT_SHOP_CONFIG.speechHungry;
+      shopConfig.speechPose = document.getElementById('cfg-speech-pose').value.trim() || DEFAULT_SHOP_CONFIG.speechPose;
+      try { localStorage.setItem(STORAGE_KEY_SHOP, JSON.stringify(shopConfig)); } catch (_) {}
+      applyShopConfigToUI();
+      if (cloudConfig.binId && cloudConfig.apiKey) {
+        const synced = await pushCloudShopConfig();
+        showToast(synced ? '☁️ 保存して全端末へ即時反映しました！' : '端末に保存しました（クラウド同期失敗）');
+      } else {
+        showToast('店舗文言・セリフを保存・反映しました！');
+      }
+    });
+
+    document.getElementById('btn-reset-shop-cfg')?.addEventListener('click', async () => {
+      shopConfig = { ...DEFAULT_SHOP_CONFIG };
+      try { localStorage.removeItem(STORAGE_KEY_SHOP); } catch (_) {}
+      applyShopConfigToUI();
+      document.getElementById('cfg-shop-name').value = shopConfig.shopName;
+      document.getElementById('cfg-promo-headline').value = shopConfig.promoHeadline;
+      document.getElementById('cfg-menu-item1').value = shopConfig.menuItem1;
+      document.getElementById('cfg-menu-item2').value = shopConfig.menuItem2;
+      document.getElementById('cfg-pickup-info').value = shopConfig.pickupInfo;
+      document.getElementById('cfg-photo-guide').value = shopConfig.photoGuide;
+      document.getElementById('cfg-speech-greet').value = shopConfig.speechGreet;
+      document.getElementById('cfg-speech-wave').value = shopConfig.speechWave;
+      document.getElementById('cfg-speech-cheer').value = shopConfig.speechCheer;
+      document.getElementById('cfg-speech-hungry').value = shopConfig.speechHungry;
+      document.getElementById('cfg-speech-pose').value = shopConfig.speechPose;
+      if (cloudConfig.binId && cloudConfig.apiKey) {
+        await pushCloudShopConfig();
+      }
+      showToast('文言・セリフを初期状態に戻しました');
+    });
+
+    // VRM ファイル選択
+    document.getElementById('vrm-file-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      try {
+        await loadVRMFromUrl(url, file.name);
+        showToast(`${file.name} を読み込みました！`);
+      } catch (err) {
+        showToast('VRMの読み込みに失敗しました');
+      }
+    });
+
+    // POP マーカー（.mind または JPG/PNG）選択
+    document.getElementById('mind-file-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const statusEl = document.getElementById('mind-status-text');
+      try {
+        if (file.name.toLowerCase().endsWith('.mind')) {
+          const url = URL.createObjectURL(file);
+          await enableMarkerTrackingMode(url, file.name);
+        } else {
+          if (statusEl) statusEl.textContent = 'POP画像を解析・変換中（数秒お待ちください）...';
+          const buffer = await compileImageToMindBuffer(file);
+          const blob = new Blob([buffer], { type: 'application/octet-stream' });
+          const url = URL.createObjectURL(blob);
+          await enableMarkerTrackingMode(url, file.name);
+        }
+      } catch (err) {
+        showToast('マーカー設定に失敗しました');
+      }
+    });
+
+    // BGM & ボイスファイル選択
+    document.getElementById('bgm-file-input')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      bgmAudio.src = URL.createObjectURL(file);
+      bgmReady = true;
+      tryPlayBgmOnStart();
+      showToast(`BGM「${file.name}」を設定しました！`);
+    });
+
+    document.querySelectorAll('.voice-slot-input').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        const slot = input.dataset.voiceSlot;
+        if (!file || !slot) return;
+        voiceUrls[slot] = URL.createObjectURL(file);
+        triggerSantaVoiceSlot(slot);
+        showToast(`ボイス（${slot}）を設定しました！`);
+      });
+    });
+
+    // Mixamo FBX 割り当て
+    document.querySelectorAll('.fbx-slot-input').forEach((input) => {
+      input.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        const slot = input.dataset.fbxSlot;
+        if (!file || !slot) return;
+        const url = URL.createObjectURL(file);
+        new FBXLoader().load(url, (fbx) => {
+          if (fbx.animations && fbx.animations.length > 0) {
+            customFbxClips[slot] = fbx.animations[0];
+            showToast(`「${slot}」に ${file.name} を設定しました！`);
+          }
+        });
+      });
+    });
+
+    // =========================================================================
+    // 11. メインレンダリングループ & リサイズ追従
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (isMarkerMode) return;
+      const dt = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+      if (currentVrm) currentVrm.update(dt);
+      if (currentMixer) currentMixer.update(dt);
+      else updateProceduralAnimation(elapsed);
+      updateLipSyncFromAudio();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

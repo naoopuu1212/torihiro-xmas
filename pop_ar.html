@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>鶏肉専門店 とりひろ 店頭POP＆ARマーカー作成ツール</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'M PLUS Rounded 1c', sans-serif;
+      background: #1c0b07;
+      color: #fff;
+    }
+    @media print {
+      body {
+        background: #fff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #print-stage {
+        padding: 0 !important;
+        margin: 0 !important;
+        display: flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        width: 100vw !important;
+        height: 100vh !important;
+      }
+      #pop-canvas {
+        width: 190mm !important;
+        height: auto !important;
+        max-height: 277mm !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+  <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    
+    <!-- 左カラム：店舗情報・文言カスタマイズ（印刷時は非表示） -->
+    <div class="no-print lg:col-span-5 rounded-3xl bg-[#2a110b] border-2 border-amber-400/60 p-5 shadow-2xl space-y-4">
+      <div class="border-b border-amber-300/20 pb-3">
+        <span class="inline-block rounded-full bg-red-600 px-3 py-0.5 text-[11px] font-extrabold text-amber-100 mb-1">
+          🎯 ARマーカー兼用 店頭POP作成
+        </span>
+        <h1 class="text-lg font-black text-amber-200">
+          鶏肉専門店 とりひろ POPデザイン
+        </h1>
+        <p class="text-[11px] text-amber-100/75 mt-1 leading-relaxed">
+          QRコードなし・高認識パターンのA4店頭POPです。右側のプレビュー画像をそのまま<strong>ARマーカー</strong>として登録できます。
+        </p>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-amber-200 font-bold mb-1">店名（看板タイトル）</label>
+          <input id="inp-shop" type="text" value="鶏肉専門店 とりひろ" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white font-bold" />
+        </div>
+
+        <div>
+          <label class="block text-amber-200 font-bold mb-1">メイン見出し</label>
+          <input id="inp-headline" type="text" value="クリスマスチキン ご予約承り中！" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white font-bold" />
+        </div>
+
+        <div>
+          <label class="block text-amber-200 font-bold mb-1">サブキャッチ（量り売り・相談案内）</label>
+          <input id="inp-subcopy" type="text" value="丸鶏ロースト・骨付きモモ焼き・特製からあげ" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white" />
+        </div>
+
+        <div>
+          <label class="block text-amber-200 font-bold mb-1">価格・グラム数案内（変動対応）</label>
+          <input id="inp-price-note" type="text" value="100g〜量り売り・大きさや本数などお気軽にご相談ください！" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white" />
+        </div>
+
+        <div>
+          <label class="block text-amber-200 font-bold mb-1">お渡し日・受付期間</label>
+          <input id="inp-dates" type="text" value="お渡し日：12月23日(水)・24日(木)・25日(金)" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-amber-200 font-bold mb-1">電話番号</label>
+            <input id="inp-tel" type="text" value="TEL: 06-6791-4923" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white" />
+          </div>
+          <div>
+            <label class="block text-amber-200 font-bold mb-1">営業時間・備考</label>
+            <input id="inp-hours" type="text" value="10:00〜営業（現金のみ）" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-amber-200 font-bold mb-1">住所</label>
+          <input id="inp-address" type="text" value="大阪市平野区平野本町4丁目1-2" class="w-full rounded-xl bg-black/50 border border-amber-300/40 px-3 py-2 text-white" />
+        </div>
+      </div>
+
+      <div class="pt-2 space-y-2.5">
+        <button id="btn-download-marker" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-emerald-950 font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition">
+          <span>📥 中央イラストだけARマーカー保存</span>
+        </button>
+
+        <button id="btn-download-full-pop" type="button" class="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition">
+          <span>🖼️ A4店頭POP全体を画像(PNG)保存</span>
+        </button>
+
+        <button id="btn-print-pop" type="button" class="w-full py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-red-950 font-black text-sm shadow-lg flex items-center justify-center gap-2 active:scale-95 transition">
+          <span>🖨️ A4サイズで店頭POPを印刷する</span>
+        </button>
+      </div>
+
+      <div class="rounded-2xl bg-black/35 border border-amber-300/20 p-3 text-[11px] text-amber-100/80 space-y-1">
+        <p class="font-bold text-amber-300">💡 近づいても認識が切れない工夫済み！</p>
+        <p>・ARマーカー保存時は<strong>中央の正方形イラスト枠だけ</strong>を自動切り出しするため、上下の文字が見切れてもサンタが安定表示されます。</p>
+        <p>・印刷は<strong>普通紙・マット紙（つや消し）</strong>が照明反射せず認識が爆速になります。</p>
+      </div>
+    </div>
+
+    <!-- 右カラム：A4縦比率リアルタイムプレビュー（1240 x 1754px 高精細キャンバス） -->
+    <div id="print-stage" class="lg:col-span-7 flex flex-col items-center">
+      <div class="no-print mb-2 text-xs font-bold text-amber-200/80">
+        ▼ A4店頭POP ＆ AR認識マーカー プレビュー
+      </div>
+      <canvas id="pop-canvas" width="1240" height="1754" class="w-full max-w-[520px] h-auto rounded-2xl shadow-2xl border-4 border-amber-400/50 bg-white"></canvas>
+    </div>
+
+  </div>
+
+  <script>
+    const canvas = document.getElementById('pop-canvas');
+    const ctx = canvas.getContext('2d');
+
+    const inputs = {
+      shop: document.getElementById('inp-shop'),
+      headline: document.getElementById('inp-headline'),
+      subcopy: document.getElementById('inp-subcopy'),
+      priceNote: document.getElementById('inp-price-note'),
+      dates: document.getElementById('inp-dates'),
+      tel: document.getElementById('inp-tel'),
+      hours: document.getElementById('inp-hours'),
+      address: document.getElementById('inp-address')
+    };
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    // MindAR特徴点強化用の雪の結晶描画
+    function drawSnowflake(ctx, cx, cy, radius, color) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i;
+        const x2 = cx + Math.cos(ang) * radius;
+        const y2 = cy + Math.sin(ang) * radius;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        // 枝
+        const bx = cx + Math.cos(ang) * (radius * 0.6);
+        const by = cy + Math.sin(ang) * (radius * 0.6);
+        for (const side of [-0.55, 0.55]) {
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(ang + side) * (radius * 0.32), by + Math.sin(ang + side) * (radius * 0.32));
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 星形描画
+    function drawStar(ctx, cx, cy, spikes, outerR, innerR, fill) {
+      ctx.save();
+      ctx.beginPath();
+      let rot = (Math.PI / 2) * 3;
+      const step = Math.PI / spikes;
+      ctx.moveTo(cx, cy - outerR);
+      for (let i = 0; i < spikes; i++) {
+        ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+        rot += step;
+        ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+        rot += step;
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 看板風のニワトリシルエット描画
+    function drawRoosterEmblem(ctx, cx, cy, scale) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      // 胴体と尾羽・首のシルエット
+      ctx.moveTo(-28, 12);
+      ctx.quadraticCurveTo(-45, -18, -22, -32);
+      ctx.quadraticCurveTo(-12, -14, -4, -12);
+      ctx.quadraticCurveTo(8, -32, 16, -42);
+      ctx.quadraticCurveTo(26, -42, 26, -30);
+      ctx.quadraticCurveTo(36, -26, 26, -20);
+      ctx.quadraticCurveTo(28, 2, 16, 18);
+      ctx.quadraticCurveTo(-5, 28, -28, 12);
+      ctx.fill();
+      // トサカ
+      ctx.beginPath();
+      ctx.arc(17, -45, 5, 0, Math.PI * 2);
+      ctx.arc(23, -44, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      // 脚
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-4, 20); ctx.lineTo(-6, 36);
+      ctx.moveTo(6, 20); ctx.lineTo(8, 36);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 中央メインイラスト：ローストチキン＆サンタ帽子＆ヒイラギ（ARマーカーの核となる高コントラスト絵柄）
+    function drawCenterHeroIllustration(ctx, cx, cy) {
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // 正方形トラッキング枠（お客さんがカメラを合わせる目印 ＆ 切り出し基準枠）
+      roundRect(ctx, -315, -315, 630, 630, 34);
+      ctx.fillStyle = '#fffdf5';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#dc2626';
+      ctx.stroke();
+
+      // 四隅のカメラ照準コーナー＆星（部分アップでも追跡しやすい特徴点）
+      const boxCorners = [[-285, -285], [285, -285], [-285, 285], [285, 285]];
+      boxCorners.forEach(([bx, by]) => {
+        drawStar(ctx, bx, by, 5, 16, 7, '#15803d');
+      });
+
+      // 背景の放射サンバースト（特徴点密度を最大化）
+      const rays = 24;
+      for (let i = 0; i < rays; i++) {
+        const a1 = ((Math.PI * 2) / rays) * i;
+        const a2 = a1 + (Math.PI / rays);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 275, a1, a2);
+        ctx.closePath();
+        ctx.fillStyle = i % 2 === 0 ? '#fef3c7' : '#fde68a';
+        ctx.fill();
+      }
+
+      // 外周のクリスマスリース風グリーンリング
+      ctx.beginPath();
+      ctx.arc(0, 0, 275, 0, Math.PI * 2);
+      ctx.lineWidth = 20;
+      ctx.strokeStyle = '#15803d';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 258, 0, Math.PI * 2);
+      ctx.lineWidth = 6;
+      ctx.setLineDash([18, 12]);
+      ctx.strokeStyle = '#dc2626';
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // お皿
+      ctx.beginPath();
+      ctx.ellipse(0, 125, 225, 56, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(0, 122, 185, 38, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // こんがりローストチキン本体
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(-10, 48, 138, 86, -0.06, 0, Math.PI * 2);
+      const chickGrad = ctx.createRadialGradient(-30, 15, 20, -10, 48, 145);
+      chickGrad.addColorStop(0, '#f59e0b');
+      chickGrad.addColorStop(0.55, '#b45309');
+      chickGrad.addColorStop(1, '#78350f');
+      ctx.fillStyle = chickGrad;
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#451a03';
+      ctx.stroke();
+
+      // 照りツヤハイライト
+      ctx.beginPath();
+      ctx.ellipse(-48, 12, 52, 18, -0.25, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.fill();
+
+      // ドラムスティック（手前のモモ肉＋骨＋リボン飾り）
+      ctx.beginPath();
+      ctx.ellipse(38, 72, 74, 38, 0.22, 0, Math.PI * 2);
+      ctx.fillStyle = '#92400e';
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#451a03';
+      ctx.stroke();
+
+      // 骨
+      ctx.fillStyle = '#fffbeb';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 6;
+      roundRect(ctx, 102, 78, 56, 20, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(160, 79, 13, 0, Math.PI * 2);
+      ctx.arc(158, 97, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 骨の持ち手リボン
+      ctx.fillStyle = '#dc2626';
+      roundRect(ctx, 128, 71, 18, 34, 5);
+      ctx.fill();
+      ctx.restore();
+
+      // チキンの上にちょこんと乗ったサンタ帽子
+      ctx.save();
+      ctx.translate(-35, -52);
+      ctx.rotate(-0.18);
+      ctx.beginPath();
+      ctx.moveTo(-68, 24);
+      ctx.quadraticCurveTo(-15, -95, 78, -58);
+      ctx.quadraticCurveTo(36, -12, 68, 24);
+      ctx.closePath();
+      ctx.fillStyle = '#dc2626';
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#451a03';
+      ctx.stroke();
+
+      // 帽子の白いフチ
+      roundRect(ctx, -76, 12, 152, 30, 15);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.stroke();
+
+      // ポンポン
+      ctx.beginPath();
+      ctx.arc(82, -56, 22, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // 左下のヒイラギの葉と赤い実
+      ctx.save();
+      ctx.translate(-155, 118);
+      ctx.fillStyle = '#16a34a';
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 5;
+      for (const rot of [-0.45, 0.35]) {
+        ctx.save();
+        ctx.rotate(rot);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 38, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#ef4444';
+      for (const [bx, by] of [[0, -6], [-10, 6], [10, 6]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 上部アーチバッジ「スマホをかざしてね！」
+      roundRect(ctx, -230, -252, 460, 66, 33);
+      ctx.fillStyle = '#dc2626';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 30px "M PLUS Rounded 1c", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📱 スマホをかざすとサンタが！', 0, -219);
+
+      ctx.restore();
+    }
+
+    function renderPOP() {
+      const W = canvas.width;
+      const H = canvas.height;
+
+      // 1. ベース背景（温かみのあるクリーム＆クリスマスボーダー）
+      ctx.fillStyle = '#fffbeb';
+      ctx.fillRect(0, 0, W, H);
+
+      // 背景にうっすら市松・雪模様を配置（MindAR追跡の安定化）
+      for (let y = 80; y < H - 80; y += 160) {
+        for (let x = 80; x < W - 80; x += 160) {
+          drawSnowflake(ctx, x, y, 26, 'rgba(220, 38, 38, 0.12)');
+          drawStar(ctx, x + 80, y + 80, 5, 16, 7, 'rgba(21, 128, 61, 0.14)');
+        }
+      }
+
+      // 外枠のクリスマス赤×緑二重フレーム（四隅のコーナーマーカー役割も兼ねる）
+      ctx.lineWidth = 28;
+      ctx.strokeStyle = '#b91c1c';
+      ctx.strokeRect(24, 24, W - 48, H - 48);
+
+      ctx.lineWidth = 10;
+      ctx.setLineDash([36, 20]);
+      ctx.strokeStyle = '#15803d';
+      ctx.strokeRect(46, 46, W - 92, H - 92);
+      ctx.setLineDash([]);
+
+      // 四隅の飾り星（トラッキングアンカー強化）
+      const corners = [[76, 76], [W - 76, 76], [76, H - 76], [W - 76, H - 76]];
+      corners.forEach(([cx, cy]) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+        ctx.fillStyle = '#15803d';
+        ctx.fill();
+        drawStar(ctx, cx, cy, 5, 24, 10, '#facc15');
+      });
+
+      // 2. 上部「とりひろ」実物看板風レッドヘッダー
+      roundRect(ctx, 90, 95, W - 180, 155, 28);
+      ctx.fillStyle = '#dc2626';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.stroke();
+
+      // 内側白枠線
+      roundRect(ctx, 104, 109, W - 208, 127, 20);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      // ニワトリのシルエットロゴ
+      drawRoosterEmblem(ctx, 195, 176, 1.35);
+
+      // 店名テキスト
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 66px "M PLUS Rounded 1c", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(inputs.shop.value || '鶏肉専門店 とりひろ', W / 2 + 42, 174);
+
+      // 3. クリスマス予約メインバナー
+      roundRect(ctx, 90, 280, W - 180, 130, 26);
+      ctx.fillStyle = '#14532d';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#facc15';
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = '900 54px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(inputs.headline.value || 'クリスマスチキン ご予約承り中！', W / 2, 346);
+
+      // 4. 中央メインイラスト（AR認識コア領域）
+      drawCenterHeroIllustration(ctx, W / 2, 755);
+
+      // 5. 商品ラインナップ＆量り売り案内ボックス（変動価格対応）
+      roundRect(ctx, 90, 1095, W - 180, 325, 30);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#dc2626';
+      ctx.stroke();
+
+      // ラベル帯
+      roundRect(ctx, W / 2 - 220, 1068, 440, 54, 27);
+      ctx.fillStyle = '#b91c1c';
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 28px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText('🎄 こだわり鶏肉ラインナップ 🎄', W / 2, 1095);
+
+      // メニュー一覧
+      ctx.fillStyle = '#7f1d1d';
+      ctx.font = '900 42px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(inputs.subcopy.value || '丸鶏ロースト・骨付きモモ焼き・特製からあげ', W / 2, 1178);
+
+      // グラム・価格相談バッジ
+      roundRect(ctx, 130, 1230, W - 260, 74, 18);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.stroke();
+
+      ctx.fillStyle = '#92400e';
+      ctx.font = '800 30px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(inputs.priceNote.value || '100g〜量り売り・大きさや本数などお気軽にご相談ください！', W / 2, 1267);
+
+      // お渡し日
+      ctx.fillStyle = '#14532d';
+      ctx.font = '900 36px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(inputs.dates.value || 'お渡し日：12月23日(水)・24日(木)・25日(金)', W / 2, 1362);
+
+      // 6. 下部フッター（店舗連絡先・住所・現金のみ）
+      roundRect(ctx, 90, 1455, W - 180, 195, 26);
+      ctx.fillStyle = '#290e09';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '900 34px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText('ご予約は店頭またはお電話にて承ります！', W / 2, 1502);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 44px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(`${inputs.tel.value || 'TEL: 06-6791-4923'}　(${inputs.hours.value || '10:00〜営業・現金のみ'})`, W / 2, 1562);
+
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = '800 28px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(`📍 ${inputs.address.value || '大阪市平野区平野本町4丁目1-2'}`, W / 2, 1615);
+
+      // ダウンロードリンク更新
+    }
+
+    // 中央の正方形イラスト領域（630x630）だけを切り出してARマーカーPNGとしてダウンロード
+    document.getElementById('btn-download-marker').addEventListener('click', () => {
+      renderPOP();
+      const cropSize = 640;
+      const sx = Math.round(canvas.width / 2 - cropSize / 2);
+      const sy = Math.round(755 - cropSize / 2);
+
+      const markerCanvas = document.createElement('canvas');
+      markerCanvas.width = cropSize;
+      markerCanvas.height = cropSize;
+      const mCtx = markerCanvas.getContext('2d');
+      mCtx.drawImage(canvas, sx, sy, cropSize, cropSize, 0, 0, cropSize, cropSize);
+
+      const link = document.createElement('a');
+      link.download = 'torihiro_ar_marker_center.png';
+      link.href = markerCanvas.toDataURL('image/png');
+      link.click();
+    });
+
+    // A4店頭POP全体（1240x1754）を高精細PNGとしてダウンロード
+    document.getElementById('btn-download-full-pop').addEventListener('click', () => {
+      renderPOP();
+      const link = document.createElement('a');
+      link.download = 'torihiro_christmas_pop_a4.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    Object.values(inputs).forEach((el) => {
+      el.addEventListener('input', renderPOP);
+    });
+
+    document.getElementById('btn-print-pop').addEventListener('click', () => {
+      window.print();
+    });
+
+    // 初回描画（フォント読み込み完了後にも再描画）
+    renderPOP();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(renderPOP);
+    }
+  </script>
+</body>
+</html>
