@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>クリスマス予約チキン WebAR プロトタイプ</title>
+  <title>鶏肉専門店 とりひろ クリスマスWebAR</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
   <style>
@@ -1119,10 +1119,10 @@
 
         if (!lUpper || !rUpper || !lLower || !rLower) return;
 
-        // ベース呼吸 & カメラ目線チルト
+        // ベース呼吸 & カメラ目線チルト（VRM正規化ボーンはマイナスXで顎を引いてカメラ正面を見る）
         const breathe = Math.sin(t * 2.4) * 0.03;
         if (spine) spine.rotation.set(breathe, 0, 0);
-        if (head) head.rotation.set(0.12, Math.sin(t * 1.3) * 0.05, 0);
+        if (head) head.rotation.set(-0.08, Math.sin(t * 1.3) * 0.05, 0);
 
         if (currentAction === 'wave') {
           currentVrm.scene.position.y = 0;
@@ -1143,7 +1143,7 @@
           // 「こっちだよ！」歓迎・手招きポーズ（自然な前傾姿勢）
           currentVrm.scene.position.y = 0;
           if (spine) spine.rotation.x = -0.08;
-          if (head) head.rotation.set(0.1, Math.sin(t * 2.5) * 0.08, -0.05);
+          if (head) head.rotation.set(-0.06, Math.sin(t * 2.5) * 0.08, -0.05);
 
           lUpper.rotation.set(0.08, 0, 1.22);
           lLower.rotation.set(0, -0.25, 0);
@@ -1157,7 +1157,7 @@
 
           rUpper.rotation.set(0.22, 0.35, -0.25);
           rLower.rotation.set(0.15, 1.05, 0.65);
-          if (head) head.rotation.set(0.08, 0.05, -0.08);
+          if (head) head.rotation.set(-0.07, 0.05, -0.08);
         }
         return;
       }
