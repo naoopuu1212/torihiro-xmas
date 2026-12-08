@@ -1353,6 +1353,7 @@
         mindarAnchor.onTargetFound = () => {
           mindarTargetVisible = true;
           santaRoot.visible = true;
+          santaRoot.scale.setScalar(0.65);
           markerGuideBanner.classList.add('hidden');
           speechEl.textContent = getActionSpeeches().greet;
           triggerSantaVoiceSlot('greet');
@@ -1360,11 +1361,13 @@
         mindarAnchor.onTargetLost = () => {
           mindarTargetVisible = false;
           santaRoot.visible = false;
+          santaRoot.scale.setScalar(0.0001);
           markerGuideBanner.classList.remove('hidden');
         };
 
         santaRoot.position.set(0, -0.35, 0);
-        santaRoot.scale.setScalar(0.65);
+        santaRoot.visible = false;
+        santaRoot.scale.setScalar(0.0001);
         mindarAnchor.group.add(santaRoot);
 
         await mindarThree.start();
@@ -1398,6 +1401,10 @@
         mRenderer.setAnimationLoop(() => {
           const dt = clock.getDelta();
           const elapsed = clock.getElapsedTime();
+          santaRoot.visible = mindarTargetVisible;
+          if (!mindarTargetVisible) {
+            santaRoot.scale.setScalar(0.0001);
+          }
           if (currentVrm) currentVrm.update(dt);
           if (currentMixer) currentMixer.update(dt);
           else updateProceduralAnimation(elapsed);
