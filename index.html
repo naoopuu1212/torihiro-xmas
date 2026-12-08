@@ -1207,6 +1207,8 @@
     async function startStandardCamera() {
       const bundledMarker = await detectBundledMarkerUrl();
       if (bundledMarker) {
+        canvasEl.classList.add('hidden');
+        santaRoot.visible = false;
         startOverlay.classList.add('hidden');
         tryPlayBgmOnStart();
         if (bundledMarker.isCompiled) {
@@ -1222,6 +1224,7 @@
       }
 
       try {
+        santaRoot.visible = true;
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
@@ -1247,6 +1250,7 @@
 
     function startDemoMode() {
       isDemoMode = true;
+      santaRoot.visible = true;
       demoBackdrop.classList.add('active');
       startOverlay.classList.add('hidden');
       speechEl.textContent = getActionSpeeches().greet;
@@ -1260,6 +1264,9 @@
     // =========================================================================
     // 8. POP画像マーカーモード（.mind 直接 & JPG/PNG 自動コンパイル両対応）
     // =========================================================================
+    let activeMarkerSrcUrl = null;
+    let activeMarkerDisplayName = '';
+
     async function compileImageToMindBuffer(imageFile) {
       const imgUrl = URL.createObjectURL(imageFile);
       const img = await new Promise((resolve, reject) => {
@@ -1295,6 +1302,8 @@
     }
 
     async function enableMarkerTrackingMode(targetSrcUrl, displayName) {
+      activeMarkerSrcUrl = targetSrcUrl;
+      activeMarkerDisplayName = displayName;
       const statusEl = document.getElementById('mind-status-text');
       const disableBtn = document.getElementById('btn-disable-marker');
       if (statusEl) statusEl.textContent = 'POPマーカー認識エンジンを起動中...';
@@ -1314,6 +1323,7 @@
 
         canvasEl.classList.add('hidden');
         demoBackdrop.classList.remove('active');
+        santaRoot.visible = false;
         mindarContainer.innerHTML = '';
         mindarContainer.classList.remove('hidden');
         void mindarContainer.offsetHeight;
@@ -1342,12 +1352,14 @@
         mindarAnchor = mindarThree.addAnchor(0);
         mindarAnchor.onTargetFound = () => {
           mindarTargetVisible = true;
+          santaRoot.visible = true;
           markerGuideBanner.classList.add('hidden');
           speechEl.textContent = getActionSpeeches().greet;
           triggerSantaVoiceSlot('greet');
         };
         mindarAnchor.onTargetLost = () => {
           mindarTargetVisible = false;
+          santaRoot.visible = false;
           markerGuideBanner.classList.remove('hidden');
         };
 
@@ -1402,6 +1414,8 @@
 
     async function disableMarkerTrackingMode() {
       isMarkerMode = false;
+      activeMarkerSrcUrl = null;
+      santaRoot.visible = true;
       markerGuideBanner.classList.add('hidden');
       if (mindarThree) {
         try { mindarThree.stop(); } catch (_) {}
@@ -1856,6 +1870,44 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // アプリ切り替え（バックグラウンド復帰）時のカメラ映像フリーズ自動復旧
+    let isRecoveringCamera = false;
+    async function resumeCameraAfterAppSwitch() {
+      if (isRecoveringCamera || isDemoMode || !startOverlay.classList.contains('hidden')) return;
+      isRecoveringCamera = true;
+      try {
+        if (isMarkerMode) {
+          const mVideo = mindarContainer.querySelector('video');
+          const track = mVideo?.srcObject?.getVideoTracks?.()[0];
+          if (!mVideo || !track || track.readyState !== 'live') {
+            if (activeMarkerSrcUrl) {
+              await enableMarkerTrackingMode(activeMarkerSrcUrl, activeMarkerDisplayName);
+            }
+          } else if (mVideo.paused) {
+            await mVideo.play().catch(() => {});
+          }
+        } else {
+          const track = cameraStream?.getVideoTracks?.()[0];
+          if (!track || track.readyState !== 'live') {
+            await startStandardCamera();
+          } else if (videoEl.paused) {
+            await videoEl.play().catch(() => {});
+          }
+        }
+      } finally {
+        isRecoveringCamera = false;
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        setTimeout(resumeCameraAfterAppSwitch, 250);
+      }
+    });
+    window.addEventListener('pageshow', () => {
+      setTimeout(resumeCameraAfterAppSwitch, 250);
     });
   </script>
 </body>
