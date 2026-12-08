@@ -755,7 +755,25 @@
     // タッチドラッグによるモデル回転・スケール・位置調整
     let modelUserYaw = 0;
     let modelUserScale = 1.0;
+    let markerUserScale = 1.15;
     let modelUserOffsetY = -0.82;
+    let modelUserPanY = 0;
+
+    function updateSantaTransform() {
+      if (isMarkerMode) {
+        const s = mindarTargetVisible ? markerUserScale : 0.0001;
+        santaRoot.scale.setScalar(s);
+        // 拡大するほど頭が上へ見切れないよう、胸・顔中心に基準点を自動補正
+        const zoomOffset = (markerUserScale - 1.15) * 0.65;
+        santaRoot.position.set(0, -0.35 - zoomOffset + modelUserPanY, 0.08);
+      } else {
+        santaRoot.scale.setScalar(modelUserScale);
+        // 拡大するほど胸・顔が画面中央に残るようにY位置を自動補正
+        const zoomOffset = (modelUserScale - 1.0) * 0.95;
+        santaRoot.position.set(0, modelUserOffsetY - zoomOffset + modelUserPanY, 0);
+      }
+      santaRoot.rotation.y = modelUserYaw;
+    }
 
     // MindAR インスタンス管理
     let mindarThree = null;
@@ -935,6 +953,7 @@
 
     const santaRoot = new THREE.Group();
     santaRoot.position.set(0, modelUserOffsetY, 0);
+    santaRoot.visible = false;
     scene.add(santaRoot);
 
     // =========================================================================
@@ -1084,7 +1103,7 @@
             currentVrm = vrm;
             vrm.scene.position.set(0, 0, 0);
             if (vrm.lookAt) {
-              vrm.lookAt.target = camera;
+              vrm.lookAt.target = isMarkerMode && mindarThree ? mindarThree.camera : camera;
             }
             santaRoot.add(vrm.scene);
 
@@ -1119,7 +1138,7 @@
 
         if (!lUpper || !rUpper || !lLower || !rLower) return;
 
-        // ベース呼吸 & カメラ目線チルト（VRM正規化ボーンはマイナスXで顎を引いてカメラ正面を見る）
+        // ベース呼吸 & カメラ正面目線（VRM0回転後のX負値で少し顎を引きカメラを見る）
         const breathe = Math.sin(t * 2.4) * 0.03;
         if (spine) spine.rotation.set(breathe, 0, 0);
         if (head) head.rotation.set(-0.08, Math.sin(t * 1.3) * 0.05, 0);
@@ -1131,7 +1150,7 @@
 
           rUpper.rotation.set(0.2, 0.15, -0.35);
           rLower.rotation.set(0.15, 0.35, 0.55 + Math.sin(t * 7.5) * 0.38);
-          if (head) head.rotation.z = -0.08;
+          if (head) head.rotation.z = -0.06;
         } else if (currentAction === 'cheer') {
           const jump = Math.abs(Math.sin(t * 5.2)) * 0.08;
           currentVrm.scene.position.y = jump;
@@ -1143,7 +1162,7 @@
           // 「こっちだよ！」歓迎・手招きポーズ（自然な前傾姿勢）
           currentVrm.scene.position.y = 0;
           if (spine) spine.rotation.x = -0.08;
-          if (head) head.rotation.set(-0.06, Math.sin(t * 2.5) * 0.08, -0.05);
+          if (head) head.rotation.set(-0.08, Math.sin(t * 2.5) * 0.08, -0.05);
 
           lUpper.rotation.set(0.08, 0, 1.22);
           lLower.rotation.set(0, -0.25, 0);
@@ -1157,7 +1176,7 @@
 
           rUpper.rotation.set(0.22, 0.35, -0.25);
           rLower.rotation.set(0.15, 1.05, 0.65);
-          if (head) head.rotation.set(-0.07, 0.05, -0.08);
+          if (head) head.rotation.set(-0.07, 0.05, -0.06);
         }
         return;
       }
@@ -1190,17 +1209,20 @@
     }
 
     // =========================================================================
-    // 7. カメラ起動 & デモ背景切替（同階層の target.mind / marker.png 自動検出）
+    // 7. カメラ起動 & デモ背景切替（同階層のマーカー画像を自動検出）
     // =========================================================================
     async function detectBundledMarkerUrl() {
-      try {
-        const resMind = await fetch('./target.mind', { method: 'HEAD' });
-        if (resMind.ok) return { url: './target.mind', name: 'target.mind（標準POPマーカー）', isCompiled: true };
-      } catch (_) {}
-      try {
-        const resPng = await fetch('./marker.png', { method: 'HEAD' });
-        if (resPng.ok) return { url: './marker.png', name: 'marker.png（標準POPマーカー）', isCompiled: false };
-      } catch (_) {}
+      const candidates = [
+        { url: './target.mind', name: 'target.mind（標準POPマーカー）', isCompiled: true },
+        { url: './marker.png', name: 'marker.png（標準POPマーカー）', isCompiled: false },
+        { url: './torihiro_ar_marker_center.png', name: 'torihiro_ar_marker_center.png（標準POPマーカー）', isCompiled: false }
+      ];
+      for (const item of candidates) {
+        try {
+          const res = await fetch(item.url, { method: 'GET', cache: 'no-store' });
+          if (res.ok) return item;
+        } catch (_) {}
+      }
       return null;
     }
 
@@ -1353,7 +1375,7 @@
         mindarAnchor.onTargetFound = () => {
           mindarTargetVisible = true;
           santaRoot.visible = true;
-          santaRoot.scale.setScalar(0.65);
+          updateSantaTransform();
           markerGuideBanner.classList.add('hidden');
           speechEl.textContent = getActionSpeeches().greet;
           triggerSantaVoiceSlot('greet');
@@ -1361,13 +1383,12 @@
         mindarAnchor.onTargetLost = () => {
           mindarTargetVisible = false;
           santaRoot.visible = false;
-          santaRoot.scale.setScalar(0.0001);
+          updateSantaTransform();
           markerGuideBanner.classList.remove('hidden');
         };
 
-        santaRoot.position.set(0, -0.35, 0);
         santaRoot.visible = false;
-        santaRoot.scale.setScalar(0.0001);
+        updateSantaTransform();
         mindarAnchor.group.add(santaRoot);
 
         await mindarThree.start();
@@ -1402,14 +1423,11 @@
           const dt = clock.getDelta();
           const elapsed = clock.getElapsedTime();
           santaRoot.visible = mindarTargetVisible;
-          if (!mindarTargetVisible) {
-            santaRoot.scale.setScalar(0.0001);
-          }
+          updateSantaTransform();
           if (currentVrm) currentVrm.update(dt);
           if (currentMixer) currentMixer.update(dt);
           else updateProceduralAnimation(elapsed);
           updateLipSyncFromAudio();
-          santaRoot.rotation.y = modelUserYaw;
           mRenderer.render(mScene, mCamera);
         });
       } catch (err) {
@@ -1435,8 +1453,7 @@
         currentVrm.lookAt.target = camera;
       }
 
-      santaRoot.position.set(0, modelUserOffsetY, 0);
-      santaRoot.scale.setScalar(modelUserScale);
+      updateSantaTransform();
       scene.add(santaRoot);
 
       canvasEl.classList.remove('hidden');
@@ -1455,10 +1472,11 @@
     document.getElementById('btn-disable-marker')?.addEventListener('click', disableMarkerTrackingMode);
 
     // =========================================================================
-    // 9. タッチ操作（回転・ピンチ拡縮） & アクション切替 & 記念撮影
+    // 9. タッチ操作（回転・上下移動・ピンチ拡縮） & アクション切替 & 記念撮影
     // =========================================================================
     let isDragging = false;
     let lastTouchX = 0;
+    let lastTouchY = 0;
     let lastPinchDist = 0;
 
     function onPointerDown(e) {
@@ -1470,6 +1488,7 @@
       }
       isDragging = true;
       lastTouchX = e.touches ? e.touches[0].clientX : e.clientX;
+      lastTouchY = e.touches ? e.touches[0].clientY : e.clientY;
     }
 
     function onPointerMove(e) {
@@ -1479,18 +1498,26 @@
         const dist = Math.hypot(dx, dy);
         if (lastPinchDist > 0) {
           const ratio = dist / lastPinchDist;
-          modelUserScale = Math.min(1.8, Math.max(0.55, modelUserScale * ratio));
-          if (!isMarkerMode) santaRoot.scale.setScalar(modelUserScale);
+          if (isMarkerMode) {
+            markerUserScale = Math.min(2.6, Math.max(0.55, markerUserScale * ratio));
+          } else {
+            modelUserScale = Math.min(2.2, Math.max(0.55, modelUserScale * ratio));
+          }
+          updateSantaTransform();
         }
         lastPinchDist = dist;
         return;
       }
       if (!isDragging) return;
       const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
       const deltaX = clientX - lastTouchX;
+      const deltaY = clientY - lastTouchY;
       lastTouchX = clientX;
+      lastTouchY = clientY;
       modelUserYaw += deltaX * 0.012;
-      santaRoot.rotation.y = modelUserYaw;
+      modelUserPanY = Math.min(0.8, Math.max(-0.9, modelUserPanY - deltaY * 0.0022));
+      updateSantaTransform();
     }
 
     function onPointerUp() {
