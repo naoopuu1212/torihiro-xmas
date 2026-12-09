@@ -827,6 +827,7 @@
     const bgmAudio = new Audio();
     bgmAudio.loop = true;
     bgmAudio.volume = 0.35;
+    bgmAudio.preload = 'auto';
     let bgmReady = false;
     let isBgmMuted = false;
 
@@ -887,20 +888,25 @@
       }
     });
 
-    // 同階層の bgm.mp3 と voice_*.mp3 を自動検出
-    fetch('./bgm.mp3', { method: 'HEAD' })
-      .then((res) => {
-        if (res.ok) {
-          bgmAudio.src = './bgm.mp3';
+    // 同階層の bgm.mp3 を丸ごとメモリにキャッシュ読込（キャリア回線での途切れ防止）
+    fetch('./bgm.mp3', { cache: 'default' })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (blob) {
+          bgmAudio.src = URL.createObjectURL(blob);
           bgmReady = true;
+          if (!isBgmMuted && startOverlay.classList.contains('hidden')) {
+            tryPlayBgmOnStart();
+          }
         }
       })
       .catch(() => {});
 
     ['greet', 'wave', 'cheer', 'hungry', 'pose'].forEach((slot) => {
-      fetch(`./voice_${slot}.mp3`, { method: 'HEAD' })
-        .then((res) => {
-          if (res.ok) voiceUrls[slot] = `./voice_${slot}.mp3`;
+      fetch(`./voice_${slot}.mp3`, { cache: 'default' })
+        .then((res) => (res.ok ? res.blob() : null))
+        .then((blob) => {
+          if (blob) voiceUrls[slot] = URL.createObjectURL(blob);
         })
         .catch(() => {});
     });
