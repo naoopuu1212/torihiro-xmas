@@ -867,6 +867,8 @@
     }
 
     function triggerSantaVoiceSlot(slot) {
+      // マーカー認識モードでサンタがまだ出現していない時は音声を鳴らさない
+      if (isMarkerMode && !mindarTargetVisible) return;
       const url = voiceUrls[slot];
       if (!url) return;
       try {
