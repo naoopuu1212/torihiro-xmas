@@ -763,9 +763,9 @@
       if (isMarkerMode) {
         const s = mindarTargetVisible ? markerUserScale : 0.0001;
         santaRoot.scale.setScalar(s);
-        // 拡大するほど頭が上へ見切れないよう、胸・顔中心に基準点を自動補正
-        const zoomOffset = (markerUserScale - 1.15) * 0.65;
-        santaRoot.position.set(0, -0.35 - zoomOffset + modelUserPanY, 0.08);
+        // マーカー中心にサンタの胸・上半身が来るよう足元を-1.05下げ、拡大時も顔中心を維持
+        const zoomOffset = (markerUserScale - 1.15) * 0.95;
+        santaRoot.position.set(0, -1.05 - zoomOffset + modelUserPanY, 0.08);
       } else {
         santaRoot.scale.setScalar(modelUserScale);
         // 拡大するほど胸・顔が画面中央に残るようにY位置を自動補正
@@ -1055,7 +1055,7 @@
     santaRoot.add(fallbackSanta);
 
     // =========================================================================
-    // 5. VRM モデル読込（MToon白飛び防止・カメラ目線設定）
+    // 5. VRM モデル読込（MToon白飛び防止・カメラ目線・モバイル安定読込）
     // =========================================================================
     function sanitizeVrmMaterials(vrmScene) {
       vrmScene.traverse((obj) => {
@@ -1083,33 +1083,39 @@
         loader.load(
           url,
           (gltf) => {
-            const vrm = gltf.userData.vrm;
-            if (!vrm) {
-              reject(new Error('VRMデータが見つかりません'));
-              return;
-            }
-            VRMUtils.removeUnnecessaryVertices(gltf.scene);
-            VRMUtils.removeUnnecessaryJoints(gltf.scene);
-            VRMUtils.rotateVRM0(vrm);
-            sanitizeVrmMaterials(vrm.scene);
+            try {
+              const vrm = gltf.userData.vrm;
+              if (!vrm) {
+                reject(new Error('VRMデータが見つかりません'));
+                return;
+              }
+              try {
+                VRMUtils.removeUnnecessaryVertices(gltf.scene);
+                VRMUtils.removeUnnecessaryJoints(gltf.scene);
+              } catch (_) {}
+              VRMUtils.rotateVRM0(vrm);
+              sanitizeVrmMaterials(vrm.scene);
 
-            if (currentVrm) {
-              santaRoot.remove(currentVrm.scene);
-            }
-            if (fallbackSanta) {
-              fallbackSanta.visible = false;
-            }
+              if (currentVrm) {
+                santaRoot.remove(currentVrm.scene);
+              }
+              if (fallbackSanta) {
+                fallbackSanta.visible = false;
+              }
 
-            currentVrm = vrm;
-            vrm.scene.position.set(0, 0, 0);
-            if (vrm.lookAt) {
-              vrm.lookAt.target = isMarkerMode && mindarThree ? mindarThree.camera : camera;
-            }
-            santaRoot.add(vrm.scene);
+              currentVrm = vrm;
+              vrm.scene.position.set(0, 0, 0);
+              if (vrm.lookAt) {
+                vrm.lookAt.target = isMarkerMode && mindarThree ? mindarThree.camera : camera;
+              }
+              santaRoot.add(vrm.scene);
 
-            const statusEl = document.getElementById('vrm-status-text');
-            if (statusEl) statusEl.textContent = `現在: ${label} 読込済み`;
-            resolve(vrm);
+              const statusEl = document.getElementById('vrm-status-text');
+              if (statusEl) statusEl.textContent = `現在: ${label} 読込済み`;
+              resolve(vrm);
+            } catch (procErr) {
+              reject(procErr);
+            }
           },
           undefined,
           (err) => reject(err)
@@ -1117,11 +1123,22 @@
       });
     }
 
-    fetch('./santa.vrm', { method: 'HEAD' })
-      .then((res) => {
-        if (res.ok) return loadVRMFromUrl('./santa.vrm', '標準サンタ (santa.vrm)');
-      })
-      .catch(() => {});
+    // HEADリクエストに頼らずGET（Blob経由）で確実に読込（モバイルキャリア・iOS Safari対策）
+    (async () => {
+      const candidates = ['./santa.vrm', './Santa.vrm'];
+      for (const candidateUrl of candidates) {
+        try {
+          const res = await fetch(candidateUrl, { cache: 'default' });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          await loadVRMFromUrl(blobUrl, `標準サンタ (${candidateUrl.replace('./', '')})`);
+          break;
+        } catch (err) {
+          console.warn('VRM自動読込スキップ:', candidateUrl, err);
+        }
+      }
+    })();
 
     // =========================================================================
     // 6. プロシージャル＆FBXアニメーション（確定済みポーズ角度・カメラ目線）
