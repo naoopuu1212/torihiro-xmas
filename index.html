@@ -514,13 +514,30 @@
           </div>
         </div>
 
-        <!-- 5. サウンド（BGM & サンタ音声ファイル）設定 -->
+        <!-- 5. サウンド（BGM & サンタ音声ファイル & 音量バランス）設定 -->
         <div class="space-y-2">
           <h3 class="text-xs font-extrabold text-amber-300">5. クリスマスBGM ＆ サンタ音声ファイル設定</h3>
           <p class="text-[11px] text-amber-100/75 leading-relaxed">
-            同フォルダに <code>bgm.mp3</code> や <code>voice_greet.mp3</code> 等を置くと自動読込します。音声再生中は波形に合わせてサンタの口が動きます。
+            同フォルダに <code>bgm.mp3</code> や <code>voice_greet.mp3</code> 等を置くと自動読込します。音声再生中は波形に合わせてサンタの口が動き、BGM音量を自動で控えめに調整します。
           </p>
-          <div class="rounded-2xl bg-black/40 border border-amber-300/25 p-3 space-y-2 text-[11px]">
+          <div class="rounded-2xl bg-black/40 border border-amber-300/25 p-3 space-y-2.5 text-[11px]">
+            <!-- 音量バランススライダー（クラウド同期対応） -->
+            <div class="rounded-xl bg-amber-950/40 border border-amber-400/30 p-2.5 space-y-2">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-extrabold text-amber-200">🎵 BGMの音量</span>
+                  <span id="lbl-bgm-volume" class="font-extrabold text-amber-300">20%</span>
+                </div>
+                <input id="cfg-bgm-volume" type="range" min="0" max="100" step="5" value="20" class="w-full accent-amber-400" />
+              </div>
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <span class="font-extrabold text-amber-200">🎅 サンタの声（ボイス）音量</span>
+                  <span id="lbl-voice-volume" class="font-extrabold text-emerald-300">100%</span>
+                </div>
+                <input id="cfg-voice-volume" type="range" min="0" max="100" step="5" value="100" class="w-full accent-emerald-400" />
+              </div>
+            </div>
             <div>
               <span class="font-bold text-amber-200 block mb-1">🎵 クリスマスBGM（.mp3 / .ogg / .wav）</span>
               <input id="bgm-file-input" type="file" accept="audio/*" class="w-full text-[10px]" />
@@ -632,7 +649,9 @@
       speechWave: 'メリークリスマス！今日も元気いっぱいじゃよ〜！',
       speechCheer: 'わぁ〜！焼きたてチキン最高じゃ！ほっほっほ！',
       speechHungry: 'ほっほっほ！こっちにおいで〜！美味しいチキンが待ってるぞ〜！',
-      speechPose: 'はいチーズ！サンタと一緒に最高の一枚をとろう！'
+      speechPose: 'はいチーズ！サンタと一緒に最高の一枚をとろう！',
+      bgmVolume: 20,
+      voiceVolume: 100
     };
 
     let currentShopPinHash = DEFAULT_SHOP_PIN_DIGEST;
@@ -808,6 +827,33 @@
     let mindarSceneRef = null;
     let mindarCameraRef = null;
 
+    // =========================================================================
+    // 2.5 オーディオ（BGM & サンタ音声ファイル波形連動リップシンク & 音量バランス）
+    // =========================================================================
+    const bgmAudio = new Audio();
+    bgmAudio.loop = true;
+    bgmAudio.volume = 0.20;
+    bgmAudio.preload = 'auto';
+    let bgmReady = false;
+    let isBgmMuted = false;
+
+    const voiceUrls = { greet: null, wave: null, cheer: null, hungry: null, pose: null };
+    const voiceAudio = new Audio();
+    voiceAudio.volume = 1.0;
+    let audioCtx = null;
+    let voiceAnalyser = null;
+    let voiceDataArray = null;
+    let isVoicePlaying = false;
+
+    function applyAudioVolumes() {
+      const bgmPct = typeof shopConfig.bgmVolume === 'number' ? shopConfig.bgmVolume : 20;
+      const voicePct = typeof shopConfig.voiceVolume === 'number' ? shopConfig.voiceVolume : 100;
+      const baseBgm = Math.min(1, Math.max(0, bgmPct / 100));
+      // サンタが喋っている間はBGMをさらに35%に絞って声をクリアに聞かせる（オートダッキング）
+      bgmAudio.volume = isVoicePlaying ? baseBgm * 0.35 : baseBgm;
+      voiceAudio.volume = Math.min(1, Math.max(0, voicePct / 100));
+    }
+
     function applyShopConfigToUI() {
       const cleanShopName = (shopConfig.shopName || DEFAULT_SHOP_CONFIG.shopName).replace(/^🐔\s*/, '');
       const badgeEl = document.getElementById('hud-shop-badge');
@@ -829,6 +875,7 @@
       if (shopConfig.pickupInfo) lines.push(`📅 お渡し日：${shopConfig.pickupInfo}`);
       if (shopConfig.photoGuide) lines.push(`\n📸 記念撮影の楽しみ方：\n${shopConfig.photoGuide}`);
       if (menuBodyEl) menuBodyEl.textContent = lines.join('\n');
+      applyAudioVolumes();
     }
     applyShopConfigToUI();
     updateCloudBadgeUI();
@@ -849,23 +896,6 @@
       }
     })();
 
-    // =========================================================================
-    // 2.5 オーディオ（BGM & サンタ音声ファイル波形連動リップシンク）
-    // =========================================================================
-    const bgmAudio = new Audio();
-    bgmAudio.loop = true;
-    bgmAudio.volume = 0.35;
-    bgmAudio.preload = 'auto';
-    let bgmReady = false;
-    let isBgmMuted = false;
-
-    const voiceUrls = { greet: null, wave: null, cheer: null, hungry: null, pose: null };
-    const voiceAudio = new Audio();
-    let audioCtx = null;
-    let voiceAnalyser = null;
-    let voiceDataArray = null;
-    let isVoicePlaying = false;
-
     function setupVoiceAnalyser() {
       if (voiceAnalyser) return;
       try {
@@ -881,12 +911,22 @@
       } catch (_) {}
     }
 
-    voiceAudio.addEventListener('play', () => { isVoicePlaying = true; });
-    voiceAudio.addEventListener('ended', () => { isVoicePlaying = false; });
-    voiceAudio.addEventListener('pause', () => { isVoicePlaying = false; });
+    voiceAudio.addEventListener('play', () => {
+      isVoicePlaying = true;
+      applyAudioVolumes();
+    });
+    voiceAudio.addEventListener('ended', () => {
+      isVoicePlaying = false;
+      applyAudioVolumes();
+    });
+    voiceAudio.addEventListener('pause', () => {
+      isVoicePlaying = false;
+      applyAudioVolumes();
+    });
 
     function tryPlayBgmOnStart() {
       if (!bgmReady || isBgmMuted) return;
+      applyAudioVolumes();
       bgmAudio.play().catch(() => {});
     }
 
@@ -903,6 +943,7 @@
         voiceAudio.pause();
         voiceAudio.src = url;
         voiceAudio.currentTime = 0;
+        applyAudioVolumes();
         voiceAudio.play().catch(() => {});
       } catch (_) {}
     }
@@ -1764,6 +1805,12 @@
       document.getElementById('cfg-speech-cheer').value = shopConfig.speechCheer || '';
       document.getElementById('cfg-speech-hungry').value = shopConfig.speechHungry || '';
       document.getElementById('cfg-speech-pose').value = shopConfig.speechPose || '';
+      const bgmVol = typeof shopConfig.bgmVolume === 'number' ? shopConfig.bgmVolume : 20;
+      const voiceVol = typeof shopConfig.voiceVolume === 'number' ? shopConfig.voiceVolume : 100;
+      document.getElementById('cfg-bgm-volume').value = bgmVol;
+      document.getElementById('lbl-bgm-volume').textContent = `${bgmVol}%`;
+      document.getElementById('cfg-voice-volume').value = voiceVol;
+      document.getElementById('lbl-voice-volume').textContent = `${voiceVol}%`;
       document.getElementById('current-shop-pin-display').textContent =
         currentShopPinHash === DEFAULT_SHOP_PIN_DIGEST ? '初期設定コード' : '独自設定済み（暗号化保護）';
       document.getElementById('cfg-new-shop-pin').value = '';
@@ -1824,6 +1871,20 @@
 
     document.getElementById('btn-close-settings')?.addEventListener('click', () => settingsModal.classList.add('hidden'));
     document.getElementById('btn-done-settings')?.addEventListener('click', () => settingsModal.classList.add('hidden'));
+
+    // 音量スライダーのリアルタイムプレビュー連動
+    document.getElementById('cfg-bgm-volume')?.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      shopConfig.bgmVolume = val;
+      document.getElementById('lbl-bgm-volume').textContent = `${val}%`;
+      applyAudioVolumes();
+    });
+    document.getElementById('cfg-voice-volume')?.addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      shopConfig.voiceVolume = val;
+      document.getElementById('lbl-voice-volume').textContent = `${val}%`;
+      applyAudioVolumes();
+    });
 
     // クラウド連携設定（Bin ID & API Key）の保存
     document.getElementById('btn-save-cloud-cfg')?.addEventListener('click', async () => {
@@ -1902,13 +1963,15 @@
       shopConfig.speechCheer = document.getElementById('cfg-speech-cheer').value.trim() || DEFAULT_SHOP_CONFIG.speechCheer;
       shopConfig.speechHungry = document.getElementById('cfg-speech-hungry').value.trim() || DEFAULT_SHOP_CONFIG.speechHungry;
       shopConfig.speechPose = document.getElementById('cfg-speech-pose').value.trim() || DEFAULT_SHOP_CONFIG.speechPose;
+      shopConfig.bgmVolume = Number(document.getElementById('cfg-bgm-volume').value);
+      shopConfig.voiceVolume = Number(document.getElementById('cfg-voice-volume').value);
       try { localStorage.setItem(STORAGE_KEY_SHOP, JSON.stringify(shopConfig)); } catch (_) {}
       applyShopConfigToUI();
       if (cloudConfig.binId && cloudConfig.apiKey) {
         const synced = await pushCloudShopConfig();
         showToast(synced ? '☁️ 保存して全端末へ即時反映しました！' : '端末に保存しました（クラウド同期失敗）');
       } else {
-        showToast('店舗文言・セリフを保存・反映しました！');
+        showToast('店舗文言・セリフ・音量を保存・反映しました！');
       }
     });
 
@@ -1927,10 +1990,14 @@
       document.getElementById('cfg-speech-cheer').value = shopConfig.speechCheer;
       document.getElementById('cfg-speech-hungry').value = shopConfig.speechHungry;
       document.getElementById('cfg-speech-pose').value = shopConfig.speechPose;
+      document.getElementById('cfg-bgm-volume').value = shopConfig.bgmVolume;
+      document.getElementById('lbl-bgm-volume').textContent = `${shopConfig.bgmVolume}%`;
+      document.getElementById('cfg-voice-volume').value = shopConfig.voiceVolume;
+      document.getElementById('lbl-voice-volume').textContent = `${shopConfig.voiceVolume}%`;
       if (cloudConfig.binId && cloudConfig.apiKey) {
         await pushCloudShopConfig();
       }
-      showToast('文言・セリフを初期状態に戻しました');
+      showToast('文言・セリフ・音量を初期状態に戻しました');
     });
 
     // VRM ファイル選択
@@ -2062,6 +2129,7 @@
         bgmAudio.pause();
         voiceAudio.pause();
         isVoicePlaying = false;
+        applyAudioVolumes();
       } else {
         if (!isBgmMuted && startOverlay.classList.contains('hidden')) {
           tryPlayBgmOnStart();
@@ -2073,6 +2141,7 @@
       bgmAudio.pause();
       voiceAudio.pause();
       isVoicePlaying = false;
+      applyAudioVolumes();
     });
     window.addEventListener('pageshow', () => {
       if (!isBgmMuted && startOverlay.classList.contains('hidden')) {
