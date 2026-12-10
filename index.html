@@ -2058,11 +2058,26 @@
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
+      if (document.hidden || document.visibilityState !== 'visible') {
+        bgmAudio.pause();
+        voiceAudio.pause();
+        isVoicePlaying = false;
+      } else {
+        if (!isBgmMuted && startOverlay.classList.contains('hidden')) {
+          tryPlayBgmOnStart();
+        }
         setTimeout(resumeCameraAfterAppSwitch, 250);
       }
     });
+    window.addEventListener('pagehide', () => {
+      bgmAudio.pause();
+      voiceAudio.pause();
+      isVoicePlaying = false;
+    });
     window.addEventListener('pageshow', () => {
+      if (!isBgmMuted && startOverlay.classList.contains('hidden')) {
+        tryPlayBgmOnStart();
+      }
       setTimeout(resumeCameraAfterAppSwitch, 250);
     });
   </script>
