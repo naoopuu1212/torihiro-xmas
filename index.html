@@ -210,17 +210,28 @@
   <!-- ② メイン HUD オーバーレイ -->
   <div id="hud-layer" class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between">
     <!-- 上部ヘッダー & 吹き出し -->
-    <div class="pt-3 px-4 garland-lights">
-      <div class="flex items-center justify-between max-w-md mx-auto">
-        <div class="w-9"></div>
+    <div class="pt-3 px-3 garland-lights">
+      <div class="flex items-center justify-between gap-1.5 max-w-md mx-auto">
+        <!-- タイトル画面に戻るボタン -->
+        <button id="btn-back-title" type="button" aria-label="タイトルへ戻る" class="pointer-events-auto shrink-0 h-8 px-2.5 rounded-full bg-black/60 border border-amber-300/40 flex items-center justify-center gap-1 text-[11px] font-extrabold text-amber-100 shadow active:scale-95 transition">
+          <span>🏠</span>
+          <span>TOP</span>
+        </button>
+
         <!-- 10回連打で管理者PIN入力を開く隠しトリガー -->
-        <button id="shop-badge-trigger" type="button" class="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-red-800/90 border border-amber-300/50 px-4 py-1 text-xs font-extrabold text-amber-100 shadow-md active:scale-95 transition">
-          <span id="hud-shop-badge">🐔 鶏肉専門店 とりひろ クリスマス特設</span>
+        <button id="shop-badge-trigger" type="button" class="pointer-events-auto min-w-0 inline-flex items-center justify-center gap-1 rounded-full bg-red-800/90 border border-amber-300/50 px-3 py-1 text-[11px] font-extrabold text-amber-100 shadow-md active:scale-95 transition truncate">
+          <span id="hud-shop-badge" class="truncate">🐔 鶏肉専門店 とりひろ クリスマス特設</span>
         </button>
-        <!-- BGMミュート切替ボタン -->
-        <button id="btn-toggle-bgm" type="button" aria-label="BGM切替" class="pointer-events-auto w-9 h-9 rounded-full bg-black/55 border border-amber-300/40 flex items-center justify-center text-sm shadow active:scale-95 transition">
-          🔊
-        </button>
+
+        <!-- 右側ユーティリティ（位置リセット & BGMミュート） -->
+        <div class="pointer-events-auto shrink-0 flex items-center gap-1.5">
+          <button id="btn-reset-pose-pos" type="button" aria-label="サンタ位置リセット" title="サンタの位置・大きさを戻す" class="w-8 h-8 rounded-full bg-black/60 border border-amber-300/40 flex items-center justify-center text-xs shadow active:scale-95 transition">
+            🔄
+          </button>
+          <button id="btn-toggle-bgm" type="button" aria-label="BGM切替" class="w-8 h-8 rounded-full bg-black/60 border border-amber-300/40 flex items-center justify-center text-xs shadow active:scale-95 transition">
+            🔊
+          </button>
+        </div>
       </div>
 
       <!-- サンタのセリフ吹き出し -->
@@ -250,7 +261,7 @@
     <!-- 下部アクション＆予約導線 -->
     <div class="pb-4 px-3.5 space-y-2.5 bg-gradient-to-t from-black/80 via-black/45 to-transparent pt-6">
       <!-- 4つのモーションボタン -->
-      <div class="pointer-events-auto grid grid-cols-4 gap-2 max-w-md mx-auto">
+      <div id="action-buttons-grid" class="pointer-events-auto grid grid-cols-4 gap-2 max-w-md mx-auto transition-opacity duration-200">
         <button data-action="wave" class="action-btn selected flex flex-col items-center justify-center rounded-2xl bg-red-600/90 border border-amber-200/40 py-2 px-1 shadow-md">
           <span class="text-xl leading-none mb-1">👋</span>
           <span class="text-[11px] font-extrabold text-white">てをふる</span>
@@ -763,6 +774,17 @@
     let modelUserOffsetY = -0.82;
     let modelUserPanY = 0;
 
+    function resetSantaTransform(showFeedback = true) {
+      modelUserYaw = 0;
+      modelUserScale = 1.0;
+      markerUserScale = 1.15;
+      modelUserPanY = 0;
+      updateSantaTransform();
+      if (showFeedback) {
+        showToast('🔄 サンタの位置と大きさを元に戻しました！');
+      }
+    }
+
     function updateSantaTransform() {
       if (isMarkerMode) {
         const s = mindarTargetVisible ? markerUserScale : 0.0001;
@@ -783,6 +805,8 @@
     let mindarThree = null;
     let mindarAnchor = null;
     let mindarTargetVisible = false;
+    let mindarSceneRef = null;
+    let mindarCameraRef = null;
 
     function applyShopConfigToUI() {
       const cleanShopName = (shopConfig.shopName || DEFAULT_SHOP_CONFIG.shopName).replace(/^🐔\s*/, '');
@@ -867,8 +891,8 @@
     }
 
     function triggerSantaVoiceSlot(slot) {
-      // マーカー認識モードでサンタがまだ出現していない時は音声を鳴らさない
-      if (isMarkerMode && !mindarTargetVisible) return;
+      // デモモード以外で、かつサンタがマーカー上で出現していない時は音声を絶対に鳴らさない
+      if (!isDemoMode && !mindarTargetVisible) return;
       const url = voiceUrls[slot];
       if (!url) return;
       try {
@@ -1238,8 +1262,45 @@
     }
 
     // =========================================================================
-    // 7. カメラ起動 & デモ背景切替（同階層のマーカー画像を自動検出）
+    // 7. カメラ起動 & デモ背景切替 & タイトル戻り（同階層のマーカー画像を自動検出）
     // =========================================================================
+    async function returnToTitleScreen() {
+      voiceAudio.pause();
+      isVoicePlaying = false;
+      bgmAudio.pause();
+
+      if (mindarThree) {
+        try { mindarThree.stop(); } catch (_) {}
+        mindarThree = null;
+      }
+      mindarContainer.classList.add('hidden');
+      mindarContainer.innerHTML = '';
+
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((t) => t.stop());
+        cameraStream = null;
+        videoEl.srcObject = null;
+      }
+
+      isMarkerMode = false;
+      isDemoMode = false;
+      mindarTargetVisible = false;
+      demoBackdrop.classList.remove('active');
+      markerGuideBanner.classList.add('hidden');
+      canvasEl.classList.remove('hidden');
+
+      resetSantaTransform(false);
+      santaRoot.visible = false;
+      if (santaRoot.parent !== scene) {
+        scene.add(santaRoot);
+      }
+
+      startOverlay.classList.remove('hidden');
+    }
+
+    document.getElementById('btn-back-title')?.addEventListener('click', returnToTitleScreen);
+    document.getElementById('btn-reset-pose-pos')?.addEventListener('click', () => resetSantaTransform(true));
+
     async function detectBundledMarkerUrl() {
       const candidates = [
         { url: './target.mind', name: 'target.mind（標準POPマーカー）', isCompiled: true },
@@ -1248,7 +1309,7 @@
       ];
       for (const item of candidates) {
         try {
-          const res = await fetch(item.url, { method: 'GET', cache: 'no-store' });
+          const res = await fetch(item.url, { method: 'GET', cache: 'default' });
           if (res.ok) return item;
         } catch (_) {}
       }
@@ -1256,16 +1317,22 @@
     }
 
     async function startStandardCamera() {
+      // ボタンを押した瞬間に即座にサンタと通常キャンバスを隠す
+      isMarkerMode = true;
+      mindarTargetVisible = false;
+      santaRoot.visible = false;
+      santaRoot.scale.setScalar(0.0001);
+      canvasEl.classList.add('hidden');
+      document.getElementById('action-buttons-grid')?.classList.add('opacity-40', 'pointer-events-none');
+
       const bundledMarker = await detectBundledMarkerUrl();
       if (bundledMarker) {
-        canvasEl.classList.add('hidden');
-        santaRoot.visible = false;
         startOverlay.classList.add('hidden');
         tryPlayBgmOnStart();
         if (bundledMarker.isCompiled) {
           await enableMarkerTrackingMode(bundledMarker.url, bundledMarker.name);
         } else {
-          const res = await fetch(bundledMarker.url);
+          const res = await fetch(bundledMarker.url, { cache: 'default' });
           const blob = await res.blob();
           const buffer = await compileImageToMindBuffer(blob);
           const mindUrl = URL.createObjectURL(new Blob([buffer], { type: 'application/octet-stream' }));
@@ -1274,8 +1341,13 @@
         return;
       }
 
+      // マーカーファイルがサーバーに一切ない場合のみ通常ARモードへフォールバック
+      isMarkerMode = false;
+      canvasEl.classList.remove('hidden');
+      document.getElementById('action-buttons-grid')?.classList.remove('opacity-40', 'pointer-events-none');
       try {
         santaRoot.visible = true;
+        updateSantaTransform();
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
@@ -1302,6 +1374,8 @@
     function startDemoMode() {
       isDemoMode = true;
       santaRoot.visible = true;
+      updateSantaTransform();
+      document.getElementById('action-buttons-grid')?.classList.remove('opacity-40', 'pointer-events-none');
       demoBackdrop.classList.add('active');
       startOverlay.classList.add('hidden');
       speechEl.textContent = getActionSpeeches().greet;
@@ -1393,6 +1467,8 @@
         });
 
         const { renderer: mRenderer, scene: mScene, camera: mCamera } = mindarThree;
+        mindarSceneRef = mScene;
+        mindarCameraRef = mCamera;
         mRenderer.outputEncoding = THREE.sRGBEncoding;
         applyBalancedLighting(mScene);
 
@@ -1405,20 +1481,29 @@
           mindarTargetVisible = true;
           santaRoot.visible = true;
           updateSantaTransform();
+          if (santaRoot.parent !== mindarAnchor.group) {
+            mindarAnchor.group.add(santaRoot);
+          }
           markerGuideBanner.classList.add('hidden');
+          document.getElementById('action-buttons-grid')?.classList.remove('opacity-40', 'pointer-events-none');
           speechEl.textContent = getActionSpeeches().greet;
           triggerSantaVoiceSlot('greet');
         };
         mindarAnchor.onTargetLost = () => {
           mindarTargetVisible = false;
           santaRoot.visible = false;
-          updateSantaTransform();
+          if (santaRoot.parent === mindarAnchor.group) {
+            mindarAnchor.group.remove(santaRoot);
+          }
           markerGuideBanner.classList.remove('hidden');
+          document.getElementById('action-buttons-grid')?.classList.add('opacity-40', 'pointer-events-none');
         };
 
+        // 未認識時はシーン自体からサンタを除外（物理的に映らないようにする）
         santaRoot.visible = false;
-        updateSantaTransform();
-        mindarAnchor.group.add(santaRoot);
+        if (santaRoot.parent) {
+          santaRoot.parent.remove(santaRoot);
+        }
 
         await mindarThree.start();
 
@@ -1451,18 +1536,20 @@
         mRenderer.setAnimationLoop(() => {
           const dt = clock.getDelta();
           const elapsed = clock.getElapsedTime();
-          santaRoot.visible = mindarTargetVisible;
-          updateSantaTransform();
-          if (currentVrm) currentVrm.update(dt);
-          if (currentMixer) currentMixer.update(dt);
-          else updateProceduralAnimation(elapsed);
-          updateLipSyncFromAudio();
+          if (mindarTargetVisible) {
+            santaRoot.visible = true;
+            updateSantaTransform();
+            if (currentVrm) currentVrm.update(dt);
+            if (currentMixer) currentMixer.update(dt);
+            else updateProceduralAnimation(elapsed);
+            updateLipSyncFromAudio();
+          }
           mRenderer.render(mScene, mCamera);
         });
       } catch (err) {
         console.error(err);
-        if (statusEl) statusEl.textContent = `エラー: ${err.message}（通常ARへ戻しました）`;
-        await disableMarkerTrackingMode();
+        showToast(`マーカー起動エラー: ${err.message}`);
+        if (statusEl) statusEl.textContent = `エラー: ${err.message}`;
       }
     }
 
@@ -1475,6 +1562,8 @@
         try { mindarThree.stop(); } catch (_) {}
         mindarThree = null;
       }
+      mindarSceneRef = null;
+      mindarCameraRef = null;
       mindarContainer.classList.add('hidden');
       mindarContainer.innerHTML = '';
 
@@ -1575,14 +1664,11 @@
           if (!currentMixer) currentMixer = new THREE.AnimationMixer(currentVrm.scene);
           currentMixer.stopAllAction();
           currentMixer.clipAction(customFbxClips[currentAction]).reset().play();
-        } else if (currentMixer) {
-          currentMixer.stopAllAction();
-          currentMixer = null;
         }
       });
     });
 
-    // 記念写真合成キャプチャ
+    // 記念写真合成キャプチャ（preserveDrawingBuffer:false対策で直前レンダリング強制実行）
     document.getElementById('btn-capture-photo')?.addEventListener('click', () => {
       flashOverlay.style.opacity = '0.9';
       setTimeout(() => { flashOverlay.style.opacity = '0'; }, 180);
@@ -1614,11 +1700,18 @@
         ctx.fillRect(0, 0, w, h);
       }
 
-      const active3DCanvas = isMarkerMode
-        ? mindarContainer.querySelector('canvas')
-        : canvasEl;
-      if (active3DCanvas) {
-        ctx.drawImage(active3DCanvas, 0, 0, w, h);
+      // バッファクリア前に必ず最新フレームを1回レンダリングしてから即座に合成
+      if (isMarkerMode && mindarThree && mindarThree.renderer && mindarSceneRef && mindarCameraRef) {
+        mindarThree.renderer.render(mindarSceneRef, mindarCameraRef);
+        const mCanvas = mindarThree.renderer.domElement;
+        if (mCanvas) {
+          ctx.drawImage(mCanvas, 0, 0, w, h);
+        }
+      } else {
+        renderer.render(scene, camera);
+        if (canvasEl) {
+          ctx.drawImage(canvasEl, 0, 0, w, h);
+        }
       }
 
       ctx.strokeStyle = '#fbbf24';
